@@ -23,3 +23,6 @@ export {
   ReadonlyModeError,
 } from './mode.js';
 export type { Mode } from './mode.js';
+
+export { scanForTokens } from './token-leak.js';
+export type { TokenLeak, TokenLeakKind } from './token-leak.js';

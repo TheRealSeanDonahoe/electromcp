@@ -25,6 +25,7 @@ import {
   simulateColdStart,
   registerDeeplinkScheme,
   unregisterDeeplinkScheme,
+  assertDeeplink,
 } from '../build/harness/deeplink.js';
 
 const require = createRequire(import.meta.url);
@@ -116,8 +117,8 @@ describe('T5.6 — app_deeplink_fire (warm start)', () => {
 // cold-start is the lower-frequency case. Re-enable in v2.1 once we have a
 // deterministic relaunch+attach pattern that handles macOS LaunchServices
 // activation paths correctly.
-describe.skip('T5.7 — app_deeplink_simulate_cold_start', () => {
-  test('relaunches with URL prepended to argv; fixture sees initialUrl', async () => {
+describe('T5.7 — app_deeplink_simulate_cold_start', () => {
+  test('relaunches with URL appended to argv; fixture sees initialUrl', async () => {
     await connect({
       mode: 'launch',
       executablePath: electronBinary,
@@ -132,7 +133,11 @@ describe.skip('T5.7 — app_deeplink_simulate_cold_start', () => {
     const result = await simulateColdStart({ url });
 
     expect(result.url).toBe(url);
-    expect(result.argv[0]).toBe(url);
+    // URL is appended after the entry script (NOT prepended) — Electron's CLI
+    // parser otherwise treats the first non-flag positional as the app path
+    // and would hang trying to load `myscheme://...` as a resource.
+    expect(result.argv).toContain(url);
+    expect(result.argv[result.argv.length - 1]).toBe(url);
     expect(result.mode).toBe('playwright-launch');
 
     // After cold-start, the new instance should have captured the URL in its
@@ -189,4 +194,99 @@ describe('T5.5 — register/unregister (skipped on CI)', () => {
       /Invalid URL scheme/,
     );
   }, 10_000);
+});
+
+describe('T5.8 — app_deeplink_assert', () => {
+  test('matches on scheme + path + params + source after fireDeeplink', async () => {
+    await connect({
+      mode: 'launch',
+      executablePath: electronBinary,
+      args: [fixturePath],
+    });
+
+    const url = `${SCHEME}://orders/42?token=abc&ref=email`;
+    await fireDeeplink({ url });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const expectedSource = process.platform === 'darwin' ? 'open-url' : 'second-instance';
+    const result = await assertDeeplink({
+      scheme: SCHEME,
+      path: 'orders/42',
+      params: { token: 'abc' }, // subset — `ref=email` should be ignored
+      source: expectedSource,
+    });
+
+    expect(result.matched).toBe(true);
+    expect(result.event.url).toBe(url);
+    expect(result.event.source).toBe(expectedSource);
+    expect(typeof result.index).toBe('number');
+  }, 60_000);
+
+  test('returns the most recent match when multiple events captured', async () => {
+    await connect({
+      mode: 'launch',
+      executablePath: electronBinary,
+      args: [fixturePath],
+    });
+
+    await fireDeeplink({ url: `${SCHEME}://first` });
+    await fireDeeplink({ url: `${SCHEME}://second` });
+    await fireDeeplink({ url: `${SCHEME}://third` });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Path-only match should pick `third` (most recent).
+    const result = await assertDeeplink({ scheme: SCHEME });
+    expect(result.event.url).toBe(`${SCHEME}://third`);
+  }, 60_000);
+
+  test('matches argv source after cold-start', async () => {
+    await connect({
+      mode: 'launch',
+      executablePath: electronBinary,
+      args: [fixturePath],
+    });
+
+    const url = `${SCHEME}://cold/launch?session=xyz`;
+    await simulateColdStart({ url });
+
+    // After cold-start, fixture pushed an `argv`-source event at boot.
+    const result = await assertDeeplink({ source: 'argv', scheme: SCHEME });
+    expect(result.event.source).toBe('argv');
+    expect(result.event.url).toBe(url);
+  }, 90_000);
+
+  test('throws structured error when no event matches', async () => {
+    await connect({
+      mode: 'launch',
+      executablePath: electronBinary,
+      args: [fixturePath],
+    });
+
+    await fireDeeplink({ url: `${SCHEME}://hello` });
+    await new Promise((r) => setTimeout(r, 50));
+
+    await expect(
+      assertDeeplink({ scheme: 'wrong-scheme' }),
+    ).rejects.toThrow(/no event matched/);
+  }, 60_000);
+
+  test('param mismatch fails (subset semantics with strict values)', async () => {
+    await connect({
+      mode: 'launch',
+      executablePath: electronBinary,
+      args: [fixturePath],
+    });
+
+    await fireDeeplink({ url: `${SCHEME}://x?a=1&b=2` });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Wrong value for `a` should NOT match even though key is present.
+    await expect(
+      assertDeeplink({ scheme: SCHEME, params: { a: '999' } }),
+    ).rejects.toThrow(/no event matched/);
+
+    // Right value should match.
+    const ok = await assertDeeplink({ scheme: SCHEME, params: { a: '1' } });
+    expect(ok.event.url).toBe(`${SCHEME}://x?a=1&b=2`);
+  }, 60_000);
 });

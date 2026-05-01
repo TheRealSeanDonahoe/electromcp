@@ -81,4 +81,70 @@ describe('archetype resolution', () => {
     expect(result.executablePath).toBe(expected);
     expect(result.args).toEqual([]);
   });
+
+  test('Forge 6 archetype resolves via legacy out/<name>/<platform>-<arch>/ layout', async () => {
+    const cwd = path.join(FIXTURES, 'forge6-app');
+    const result = await resolveExecutablePath({ cwd });
+
+    expect(result.detectedVia).toBe('electron-forge-6');
+
+    const arch = process.arch;
+    const platform = process.platform;
+    const outDir = path.join(cwd, 'out', 'forge6-app', `${platform}-${arch}`);
+    let expected;
+    if (platform === 'darwin') {
+      expected = path.join(outDir, 'forge6-app.app', 'Contents', 'MacOS', 'forge6-app');
+    } else if (platform === 'win32') {
+      expected = path.join(outDir, 'forge6-app.exe');
+    } else {
+      expected = path.join(outDir, 'forge6-app');
+    }
+
+    expect(result.executablePath).toBe(expected);
+    expect(result.args).toEqual([]);
+  });
+
+  test('electron-vite archetype resolves via out/<arch>/<productName>{.app}/...', async () => {
+    const cwd = path.join(FIXTURES, 'vite-app');
+    const result = await resolveExecutablePath({ cwd });
+
+    expect(result.detectedVia).toBe('electron-vite');
+
+    const arch = process.arch;
+    const platform = process.platform;
+    const outDir = path.join(cwd, 'out', arch);
+    let expected;
+    if (platform === 'darwin') {
+      expected = path.join(outDir, 'vite-app.app', 'Contents', 'MacOS', 'vite-app');
+    } else if (platform === 'win32') {
+      expected = path.join(outDir, 'vite-app.exe');
+    } else {
+      expected = path.join(outDir, 'vite-app');
+    }
+
+    expect(result.executablePath).toBe(expected);
+    expect(result.args).toEqual([]);
+  });
+
+  test('Quasar archetype resolves via dist/electron-bundle/<platform>-<arch>/...', async () => {
+    const cwd = path.join(FIXTURES, 'quasar-app');
+    const result = await resolveExecutablePath({ cwd });
+
+    expect(result.detectedVia).toBe('quasar');
+
+    const arch = process.arch;
+    const platform = process.platform;
+    const bundle = path.join(cwd, 'dist', 'electron-bundle', `${platform}-${arch}`);
+    let expected;
+    if (platform === 'darwin') {
+      expected = path.join(bundle, 'quasar-app.app', 'Contents', 'MacOS', 'quasar-app');
+    } else if (platform === 'win32') {
+      expected = path.join(bundle, 'quasar-app.exe');
+    } else {
+      expected = path.join(bundle, 'quasar-app');
+    }
+
+    expect(result.executablePath).toBe(expected);
+    expect(result.args).toEqual([]);
+  });
 });

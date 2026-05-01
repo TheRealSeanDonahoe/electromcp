@@ -4,7 +4,8 @@ import { jsonResult, errorResult, imageResult } from './_format.js';
 import { resolveInstanceId, runWithInstance, INSTANCE_ID_DESCRIPTION } from './_middleware.js';
 import type { Telemetry } from '../telemetry.js';
 import type { ToolResult } from '../types.js';
-import { screenshotMatch } from '../visual/match.js';
+import { screenshotMatch, screenshotMatchFromBuffer } from '../visual/match.js';
+import { screenshotInDocker } from '../visual/docker.js';
 
 type Server = {
   tool: (name: string, description: string, schema: unknown, handler: (args: unknown) => Promise<unknown>) => void;
@@ -147,6 +148,54 @@ export function registerVisualTools(server: Server, _telemetry: Telemetry): void
           return errorResult(err);
         }
       });
+    },
+  );
+
+  server.tool(
+    'app_screenshot_match_docker',
+    'v2.1 cross-platform-stable visual match. Renders the URL inside a pinned Playwright Docker container so baselines do not drift across host OS / GPU / fonts. REQUIRES Docker on the host — if `docker --version` fails, the tool returns a structured error explaining how to install it. Baselines are stored under .electromcp/baselines/docker/<name>.png (single bucket, no per-OS split).',
+    {
+      name: z.string().describe('Logical baseline name. Stored as .electromcp/baselines/docker/<name>.png'),
+      url: z.string().describe('http(s) URL to load inside the container.'),
+      viewport: z
+        .object({ width: z.number().int().positive(), height: z.number().int().positive() })
+        .optional()
+        .describe('Viewport size (default 1280x720).'),
+      dockerImage: z
+        .string()
+        .optional()
+        .describe('Override the Docker image. Default: mcr.microsoft.com/playwright:v1.48.0-jammy.'),
+      tolerance: z.number().min(0).max(1).optional(),
+      maxDiffPercent: z.number().min(0).max(1).optional(),
+    },
+    async (args): Promise<ToolResult> => {
+      const { name, url, viewport, dockerImage, tolerance, maxDiffPercent } = args as {
+        name: string;
+        url: string;
+        viewport?: { width: number; height: number };
+        dockerImage?: string;
+        tolerance?: number;
+        maxDiffPercent?: number;
+      };
+      try {
+        const shot = screenshotInDocker({ url, viewport, dockerImage });
+        if (!shot.ok) {
+          return jsonResult({ result: 'docker-error', reason: shot.reason, error: shot.error }, true);
+        }
+        const result = screenshotMatchFromBuffer(shot.png, {
+          name,
+          tolerance,
+          maxDiffPercent,
+          // Force the 'docker' platform bucket — single baseline directory.
+          platform: 'docker' as NodeJS.Platform,
+        });
+        return jsonResult(
+          { ...result, dockerImage: shot.image },
+          result.result === 'fail' || result.result === 'size-mismatch',
+        );
+      } catch (err) {
+        return errorResult(err);
+      }
     },
   );
 

@@ -1,0 +1,11 @@
+{
+  "name": "vite-app",
+  "version": "1.0.0",
+  "type": "commonjs",
+  "main": "out/main/index.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "^29.0.0",
+    "electron-vite": "^2.0.0"
+  }
+}

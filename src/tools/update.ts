@@ -16,8 +16,14 @@
  */
 import { z } from 'zod';
 import { FakeUpdateServer, getServer, setServer } from '../harness/update-server.js';
-import type { UpdateScenario, Channel } from '../harness/update-server.js';
-import { getConnection } from '../connection.js';
+import type { UpdateScenario, Channel, RequestLogEntry } from '../harness/update-server.js';
+import {
+  connect,
+  disconnect,
+  getConnection,
+  getConnectOptions,
+  DEFAULT_INSTANCE_ID,
+} from '../connection.js';
 import { ClassifiedError } from '../errors.js';
 import { jsonResult, errorResult } from './_format.js';
 import type { Telemetry } from '../telemetry.js';
@@ -290,6 +296,140 @@ export function registerUpdateTools(server: Server, _telemetry: Telemetry): void
         }
         instance.setScenario(scenario);
         return jsonResult({ scenario });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'app_update_assert_called',
+    [
+      'Assert the fake update server received an HTTP request matching the given criteria (T5.3).',
+      'Reads the server\'s request log and filters by url substring, method, channel, header values, and minimum match count.',
+      'Throws when fewer than `times` matches were found (default 1).',
+      'Returns { matched, requests } on success.',
+    ].join('\n'),
+    {
+      url: z.string().optional(),
+      method: z.string().optional(),
+      channel: z.string().optional(),
+      headers: z.record(z.string()).optional(),
+      times: z.number().int().nonnegative().optional(),
+      instanceId: z.string().optional(),
+    },
+    async (rawArgs) => {
+      const args = rawArgs as {
+        url?: string;
+        method?: string;
+        channel?: string;
+        headers?: Record<string, string>;
+        times?: number;
+        instanceId?: string;
+      };
+      try {
+        const instance = getServer();
+        if (!instance) {
+          throw new ClassifiedError(
+            'invalid_input',
+            'No update server running — call app_update_server_start first',
+          );
+        }
+        const log = instance.getRequestLog();
+        const required = args.times ?? 1;
+        const headerEntries = args.headers ? Object.entries(args.headers) : [];
+        const matches: RequestLogEntry[] = log.filter((entry) => {
+          if (args.url && !entry.url.includes(args.url) && !entry.path.includes(args.url)) {
+            return false;
+          }
+          if (args.method && entry.method.toUpperCase() !== args.method.toUpperCase()) {
+            return false;
+          }
+          if (args.channel && entry.channel.toLowerCase() !== args.channel.toLowerCase()) {
+            return false;
+          }
+          for (const [k, v] of headerEntries) {
+            const actual = entry.headers[k.toLowerCase()];
+            if (actual === undefined || !actual.includes(v)) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+        if (matches.length < required) {
+          const criteria = JSON.stringify({
+            url: args.url,
+            method: args.method,
+            channel: args.channel,
+            headers: args.headers,
+            times: required,
+          });
+          throw new ClassifiedError(
+            'invalid_input',
+            `app_update_assert_called: expected at least ${required} matching request(s) but found ${matches.length}. criteria=${criteria}. observed=${log.length} total request(s).`,
+          );
+        }
+        return jsonResult({
+          matched: matches.length,
+          requests: matches,
+        });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'app_squirrel_simulate',
+    [
+      'Relaunch the connected app with a Squirrel.Windows lifecycle flag prepended to argv (T5.4).',
+      'Events: firstrun | install | update | uninstall — flag becomes --squirrel-<event> on argv[0].',
+      'Reuses the original app_launch options (executablePath, cwd, debug port, etc.).',
+      'Returns { event, argv, mode }.',
+    ].join('\n'),
+    {
+      event: z.enum(['firstrun', 'install', 'update', 'uninstall']),
+      instanceId: z.string().optional(),
+    },
+    async (rawArgs) => {
+      const args = rawArgs as {
+        event: 'firstrun' | 'install' | 'update' | 'uninstall';
+        instanceId?: string;
+      };
+      try {
+        const instanceId = args.instanceId ?? DEFAULT_INSTANCE_ID;
+        const co = getConnectOptions(instanceId);
+        if (!co) {
+          throw new ClassifiedError(
+            'not_connected',
+            'app_squirrel_simulate requires an existing connection so its launch options can be reused. Call app_launch first.',
+          );
+        }
+        if (co.mode !== 'launch') {
+          throw new ClassifiedError(
+            'invalid_input',
+            'app_squirrel_simulate only works on launch-mode connections. CDP-attach mode is not supported because the launcher is external.',
+          );
+        }
+
+        const flag = `--squirrel-${args.event}`;
+        // Prepend the squirrel flag — Squirrel passes it as the first argv after
+        // the binary path, before any user args. Mirrors Squirrel.Windows boot.
+        const baseArgs = co.args ?? [];
+        const newArgs = [flag, ...baseArgs];
+
+        // Stop the existing app cleanly. If the disconnect hangs we still
+        // proceed: a stale Electron sticks around briefly but Playwright's
+        // next launch is independent.
+        await disconnect(instanceId).catch(() => undefined);
+
+        const conn = await connect({ ...co, args: newArgs }, instanceId);
+        return jsonResult({
+          event: args.event,
+          argv: newArgs,
+          mode: conn.mode,
+        });
       } catch (err) {
         return errorResult(err);
       }

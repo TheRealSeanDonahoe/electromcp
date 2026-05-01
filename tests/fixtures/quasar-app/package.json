@@ -1,0 +1,12 @@
+{
+  "name": "quasar-app",
+  "version": "1.0.0",
+  "type": "commonjs",
+  "productName": "quasar-app",
+  "private": true,
+  "devDependencies": {
+    "@quasar/app-vite": "^1.7.0",
+    "electron": "^29.0.0",
+    "quasar": "^2.14.0"
+  }
+}

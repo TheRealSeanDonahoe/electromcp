@@ -44,6 +44,7 @@ import { ClassifiedError } from '../errors.js';
 import type { Telemetry } from '../telemetry.js';
 import type { ToolResult } from '../types.js';
 import type { IpcEvent } from '../ipc/recorder.js';
+import { loadTraceFile, buildReplayPlan, executeReplayInMain } from '../ipc/replay.js';
 
 type Server = {
   tool: (
@@ -695,6 +696,102 @@ export function registerIpcObserveTools(server: Server, _telemetry: Telemetry): 
             { channel, calledWith, calledTimes },
           );
           return jsonResult(out);
+        } catch (err) {
+          return errorResult(err);
+        }
+      });
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // T4.5 — electron_ipc_replay
+  // -------------------------------------------------------------------------
+  server.tool(
+    'electron_ipc_replay',
+    [
+      'Replay a recorded IPC trace (from electron_ipc_traffic) into the running app (T4.5).',
+      'For each invoke event, primes the T4.3 mock store with a single-shot response so the next',
+      'matching invoke resolves to the captured returnValue (errors replay as throws preserving the',
+      'recorded message). For on/emit events, calls ipcMain.emit at the captured timestamp scaled',
+      'by `speed` (1.0 = real-time, 2.0 = double-speed, 0 = as-fast-as-possible).',
+      '`channels` is an optional whitelist applied at plan time. Auto-installs the recorder if needed.',
+      'Reuses the existing connection — does not require app re-launch.',
+    ].join('\n'),
+    {
+      traceFile: z
+        .string()
+        .describe('Absolute path to a JSON trace file (output of electron_ipc_traffic, or a bare IpcEvent[]).'),
+      channels: z
+        .array(z.string())
+        .optional()
+        .describe('Whitelist of channel names to replay. Other channels are skipped.'),
+      speed: z
+        .number()
+        .nonnegative()
+        .optional()
+        .describe('Playback speed multiplier. 1.0 = real-time, 0 = no delays. Default: 1.0.'),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
+    },
+    async (raw): Promise<ToolResult> => {
+      const { traceFile, channels, speed, instanceId } = raw as {
+        traceFile: string;
+        channels?: string[];
+        speed?: number;
+        instanceId?: string;
+      };
+      return runWithInstance(instanceId, { autoWindowSwitch: false }, async () => {
+        try {
+          const conn = getConnection(resolveInstanceId(instanceId));
+          if (!conn.electronApp) {
+            throw new ClassifiedError(
+              'invalid_input',
+              'electron_ipc_replay requires launch mode (electronApp). CDP-attach connections cannot evaluate in main process.',
+            );
+          }
+
+          // Auto-install recorder so the mock store exists. Idempotent.
+          await installRecorderInMain(conn.electronApp);
+
+          const trace = await loadTraceFile(traceFile);
+          const { plan, skipped } = buildReplayPlan(trace.events, { channels, speed });
+
+          if (plan.length === 0) {
+            return jsonResult({
+              traceFile,
+              scheduled: 0,
+              invokesPrimed: 0,
+              emitsDispatched: 0,
+              skipped,
+              totalDurationMs: 0,
+              note:
+                trace.events.length === 0
+                  ? 'Trace file contained zero events.'
+                  : 'Channel filter excluded every event.',
+            });
+          }
+
+          const dispatch = await executeReplayInMain(conn.electronApp, plan);
+
+          const planSummary = plan.map((item) => ({
+            index: item.index,
+            delayMs: item.delayMs,
+            kind: item.event.kind,
+            channel: item.event.channel,
+            action: (item.event.kind === 'invoke' ? 'mock_primed' : 'emitted') as
+              | 'mock_primed'
+              | 'emitted',
+          }));
+
+          return jsonResult({
+            traceFile,
+            scheduled: plan.length,
+            invokesPrimed: dispatch.invokesPrimed,
+            emitsDispatched: dispatch.emitsDispatched,
+            skipped,
+            totalDurationMs: dispatch.totalDurationMs,
+            errors: dispatch.errors,
+            plan: planSummary,
+          });
         } catch (err) {
           return errorResult(err);
         }

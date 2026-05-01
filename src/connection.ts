@@ -11,6 +11,13 @@ import {
   type PresetName,
   type PresetSettings,
 } from './presets.js';
+import {
+  installMenuStubInMain,
+  installTrayStubInMain,
+  installNotificationStubInMain,
+  installShellStubInMain,
+  installAllStubsInMain,
+} from './stubs/index.js';
 // chrome-remote-interface ships no bundled types; import dynamically to avoid TS7016
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import CDP from 'chrome-remote-interface';
@@ -85,6 +92,15 @@ interface InstanceState {
    */
   launchStartedAt: number | null;
   readyAt: number | null;
+  /**
+   * T3.5 — auto-stub install report. Populated when `settings.stubMode ===
+   * 'auto'` after a successful launch. Reused on reconnect (no re-install).
+   * Null in attach mode or when stubMode is 'off' / 'on' (manual).
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  autoStubReport: any | null;
+  /** Whether auto-stubs have been installed for this instance (idempotency). */
+  autoStubsInstalled: boolean;
 }
 
 const _instances: Map<string, InstanceState> = new Map();
@@ -105,6 +121,8 @@ function freshState(): InstanceState {
     presetName: DEFAULT_PRESET,
     launchStartedAt: null,
     readyAt: null,
+    autoStubReport: null,
+    autoStubsInstalled: false,
   };
 }
 
@@ -330,13 +348,64 @@ export async function connect(
   if (state.connection) {
     await disconnect(instanceId);
   }
+  // T1.9 — resolve preset → settings, with explicit overrides winning.
+  // Resolve EARLY so the launch path (T3.5 auto-stub) can read it.
+  state.presetName = options.preset ?? DEFAULT_PRESET;
+  state.settings = resolvePresetSettings(options.preset, options.settings);
   const conn = await connectWithBackoff(state, options);
   state.connection = conn;
   state.connectOptions = options;
   state.activeWindowIndex = 0;
-  // T1.9 — resolve preset → settings, with explicit overrides winning.
-  state.presetName = options.preset ?? DEFAULT_PRESET;
-  state.settings = resolvePresetSettings(options.preset, options.settings);
+
+  // T3.5 — auto-stub install moat. Only on launch mode (attach has no main
+  // process we control), only when stubMode='auto', only once per instance
+  // (idempotent across reconnects). The installers are also idempotent on the
+  // main-process side, so a double-call would be harmless — but we skip the
+  // round-trip anyway to keep reconnect lean.
+  //
+  // IMPORTANT: `electronApp.evaluate(fn)` serializes only the fn source — it
+  // does NOT bundle module imports. So we cannot pass the barrel
+  // `installAllStubsInMain` (which closes over per-stub imports). We invoke
+  // each self-contained installer separately and assemble the same shape the
+  // barrel returns.
+  if (
+    conn.mode === 'playwright-launch' &&
+    conn.electronApp &&
+    state.settings.stubMode === 'auto' &&
+    !state.autoStubsInstalled
+  ) {
+    const electronApp = conn.electronApp;
+    // Each individual installer is hand-rolled to be self-contained — see the
+    // module comments in src/stubs/{menu,tray,notification,shell}.ts.
+    async function safeInstall<T>(label: string, run: () => Promise<T>): Promise<T | { error: string }> {
+      try {
+        return await run();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        appendMainLog(`auto-stub ${label} install error: ${msg}`, instanceId);
+        return { error: msg };
+      }
+    }
+    const report = {
+      menu: await safeInstall('menu', () => electronApp.evaluate(installMenuStubInMain)),
+      tray: await safeInstall('tray', () => electronApp.evaluate(installTrayStubInMain)),
+      notification: await safeInstall('notification', () =>
+        electronApp.evaluate(installNotificationStubInMain),
+      ),
+      shell: await safeInstall('shell', () =>
+        electronApp.evaluate(installShellStubInMain, { mode: 'capture' as const }),
+      ),
+    };
+    state.autoStubReport = report;
+    state.autoStubsInstalled = true;
+    if (state.settings.verbose) {
+      appendMainLog(
+        `auto-stub install report: ${JSON.stringify(report)}`,
+        instanceId,
+      );
+    }
+  }
+
   return conn;
 }
 
@@ -359,6 +428,17 @@ export function getInstancePreset(
   instanceId: string = DEFAULT_INSTANCE_ID,
 ): PresetName {
   return _instances.get(instanceId)?.presetName ?? DEFAULT_PRESET;
+}
+
+/**
+ * T3.5 — Read the auto-stub install report for an instance. Returns null
+ * if `stubMode !== 'auto'` was active at launch, the instance is in attach
+ * mode, the install errored, or the instance has not connected yet.
+ */
+export function getAutoStubReport(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): unknown {
+  return _instances.get(instanceId)?.autoStubReport ?? null;
 }
 
 /**
@@ -425,6 +505,10 @@ export async function disconnect(instanceId: string = DEFAULT_INSTANCE_ID): Prom
   if (!state?.connection) return;
   const conn = state.connection;
   state.connection = null;
+  // T3.5 — old electron process is gone; clear auto-stub bookkeeping so a
+  // fresh connect() will install fresh stubs into the next process.
+  state.autoStubsInstalled = false;
+  state.autoStubReport = null;
 
   try {
     if (conn.mode === 'playwright-launch' && conn.electronApp) {

@@ -4,9 +4,12 @@
  * Resolution order:
  *   1. Explicit `appBinaryPath` arg → use as-is.
  *   2. `appEntryPoint` arg → `node_modules/.bin/electron` + [entryPoint].
- *   3. Electron Forge auto-detect → `out/<name>-<arch>/<name>{.app}/...`.
- *   4. electron-builder auto-detect → `dist/{mac,mac-arm64,win-unpacked,linux-unpacked}/...`.
- *   5. Raw-dev fallback (NEW vs WDIO) → `node_modules/.bin/electron` + [package.json#main].
+ *   3. Electron Forge 7+ auto-detect → `out/<name>-<platform>-<arch>/<name>{.app}/...`.
+ *   4. Electron Forge 6 auto-detect  → `out/<name>/<platform>-<arch>/<name>{.app}/...`.
+ *   5. electron-builder auto-detect  → `dist/{mac,mac-arm64,win-unpacked,linux-unpacked}/...`.
+ *   6. electron-vite auto-detect     → `out/<arch>/<productName>{.app}/...`.
+ *   7. Quasar Framework auto-detect  → `dist/electron-bundle/<platform>-<arch>/<productName>{.app}/...`.
+ *   8. Raw-dev fallback (NEW vs WDIO) → `node_modules/.bin/electron` + [package.json#main].
  *
  * No Electron coupling. Pure filesystem + JSON inspection.
  */
@@ -36,12 +39,16 @@ export interface ResolveResult {
     | 'explicit-binary'
     | 'explicit-entry-point'
     | 'electron-forge'
+    | 'electron-forge-6'
     | 'electron-builder'
+    | 'electron-vite'
+    | 'quasar'
     | 'raw-dev';
 }
 
 interface PackageJson {
   name?: string;
+  productName?: string;
   main?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -136,6 +143,96 @@ async function detectForge(cwd: string, pkg: PackageJson): Promise<{ candidate: 
     candidate = path.join(outDir, `${name}.exe`);
   } else {
     candidate = path.join(outDir, name);
+  }
+
+  return { candidate };
+}
+
+/**
+ * Forge 6 layout: older Forge versions used `out/<package.name>/<platform>-<arch>/...`
+ * (note `<name>/<platform>-<arch>/` — flipped vs. Forge 7's `<name>-<platform>-<arch>/`).
+ * Probed *after* Forge 7 has tried; same dependency / config-file gating.
+ */
+async function detectForge6(cwd: string, pkg: PackageJson): Promise<{ candidate: string } | null> {
+  if (!(await hasForgeConfig(cwd, pkg))) return null;
+
+  const name = pkg.name ?? path.basename(cwd);
+  const arch = process.arch;
+  const platform = process.platform;
+  const outDir = path.join(cwd, 'out', name, `${platform}-${arch}`);
+
+  let candidate: string;
+  if (platform === 'darwin') {
+    candidate = path.join(outDir, `${name}.app`, 'Contents', 'MacOS', name);
+  } else if (platform === 'win32') {
+    candidate = path.join(outDir, `${name}.exe`);
+  } else {
+    candidate = path.join(outDir, name);
+  }
+
+  return { candidate };
+}
+
+async function hasViteConfig(cwd: string, pkg: PackageJson): Promise<boolean> {
+  // electron-vite is the canonical dep name; vite-plugin-electron is a different project
+  // and is intentionally NOT treated as electron-vite.
+  const hasViteDep = hasDep(pkg, 'electron-vite');
+  const configFiles = [
+    'electron.vite.config.js',
+    'electron.vite.config.ts',
+    'electron.vite.config.mjs',
+    'electron.vite.config.cjs',
+  ];
+  for (const f of configFiles) {
+    if (await pathExists(path.join(cwd, f))) return true;
+  }
+  return hasViteDep;
+}
+
+async function detectVite(cwd: string, pkg: PackageJson): Promise<{ candidate: string } | null> {
+  if (!(await hasViteConfig(cwd, pkg))) return null;
+
+  const productName = pkg.build?.productName ?? pkg.productName ?? pkg.name ?? path.basename(cwd);
+  const arch = process.arch;
+  const platform = process.platform;
+  const outDir = path.join(cwd, 'out', arch);
+
+  let candidate: string;
+  if (platform === 'darwin') {
+    candidate = path.join(outDir, `${productName}.app`, 'Contents', 'MacOS', productName);
+  } else if (platform === 'win32') {
+    candidate = path.join(outDir, `${productName}.exe`);
+  } else {
+    candidate = path.join(outDir, productName);
+  }
+
+  return { candidate };
+}
+
+async function hasQuasarConfig(cwd: string, pkg: PackageJson): Promise<boolean> {
+  const hasQuasarDep = hasDep(pkg, /^@quasar\/app-(vite|webpack)$/);
+  const configFiles = ['quasar.config.js', 'quasar.config.ts', 'quasar.config.cjs', 'quasar.config.mjs'];
+  for (const f of configFiles) {
+    if (await pathExists(path.join(cwd, f))) return true;
+  }
+  return hasQuasarDep;
+}
+
+async function detectQuasar(cwd: string, pkg: PackageJson): Promise<{ candidate: string } | null> {
+  if (!(await hasQuasarConfig(cwd, pkg))) return null;
+
+  const productName = pkg.productName ?? pkg.build?.productName ?? pkg.name ?? path.basename(cwd);
+  const arch = process.arch;
+  const platform = process.platform;
+  const bundle = path.join(cwd, 'dist', 'electron-bundle', `${platform}-${arch}`);
+
+  let candidate: string;
+  if (platform === 'darwin') {
+    candidate = path.join(bundle, `${productName}.app`, 'Contents', 'MacOS', productName);
+  } else if (platform === 'win32') {
+    candidate = path.join(bundle, `${productName}.exe`);
+  } else {
+    candidate = path.join(bundle, productName);
   }
 
   return { candidate };
@@ -284,8 +381,10 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
 
   const forgeDetected = await hasForgeConfig(cwd, pkg);
   const builderDetected = await hasBuilderConfig(cwd, pkg);
+  const viteDetected = await hasViteConfig(cwd, pkg);
+  const quasarDetected = await hasQuasarConfig(cwd, pkg);
 
-  // 3. Electron Forge auto-detect
+  // 3. Electron Forge 7+ auto-detect
   if (forgeDetected) {
     const forge = await detectForge(cwd, pkg);
     if (forge) {
@@ -309,6 +408,32 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
                 ? 'IS_DIRECTORY'
                 : 'NOT_EXECUTABLE',
         detail: `Forge build artifact ${inspect.detail}`,
+      });
+    }
+
+    // 3b. Forge 6 fallback layout — same config gate, flipped path order.
+    const forge6 = await detectForge6(cwd, pkg);
+    if (forge6) {
+      const inspect = await inspectPath(forge6.candidate);
+      if (inspect.kind === 'ok') {
+        return {
+          executablePath: forge6.candidate,
+          args: [],
+          detectedVia: 'electron-forge-6',
+        };
+      }
+      attempts.push({
+        step: 'electron-forge-6',
+        path: forge6.candidate,
+        reason:
+          inspect.kind === 'missing'
+            ? 'FILE_NOT_FOUND'
+            : inspect.kind === 'eacces'
+              ? 'PERMISSION_DENIED'
+              : inspect.kind === 'dir'
+                ? 'IS_DIRECTORY'
+                : 'NOT_EXECUTABLE',
+        detail: `Forge 6 build artifact ${inspect.detail}`,
       });
     }
   } else {
@@ -353,7 +478,75 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
     });
   }
 
-  // 5. Raw dev fallback (NEW vs WDIO)
+  // 5. electron-vite auto-detect
+  if (viteDetected) {
+    const vite = await detectVite(cwd, pkg);
+    if (vite) {
+      const inspect = await inspectPath(vite.candidate);
+      if (inspect.kind === 'ok') {
+        return {
+          executablePath: vite.candidate,
+          args: [],
+          detectedVia: 'electron-vite',
+        };
+      }
+      attempts.push({
+        step: 'electron-vite',
+        path: vite.candidate,
+        reason:
+          inspect.kind === 'missing'
+            ? 'FILE_NOT_FOUND'
+            : inspect.kind === 'eacces'
+              ? 'PERMISSION_DENIED'
+              : inspect.kind === 'dir'
+                ? 'IS_DIRECTORY'
+                : 'NOT_EXECUTABLE',
+        detail: `electron-vite artifact ${inspect.detail}`,
+      });
+    }
+  } else {
+    attempts.push({
+      step: 'electron-vite',
+      reason: 'NO_BUILDER_CONFIG',
+      detail: 'no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}',
+    });
+  }
+
+  // 6. Quasar Framework auto-detect
+  if (quasarDetected) {
+    const quasar = await detectQuasar(cwd, pkg);
+    if (quasar) {
+      const inspect = await inspectPath(quasar.candidate);
+      if (inspect.kind === 'ok') {
+        return {
+          executablePath: quasar.candidate,
+          args: [],
+          detectedVia: 'quasar',
+        };
+      }
+      attempts.push({
+        step: 'quasar',
+        path: quasar.candidate,
+        reason:
+          inspect.kind === 'missing'
+            ? 'FILE_NOT_FOUND'
+            : inspect.kind === 'eacces'
+              ? 'PERMISSION_DENIED'
+              : inspect.kind === 'dir'
+                ? 'IS_DIRECTORY'
+                : 'NOT_EXECUTABLE',
+        detail: `Quasar electron-bundle artifact ${inspect.detail}`,
+      });
+    }
+  } else {
+    attempts.push({
+      step: 'quasar',
+      reason: 'NO_BUILDER_CONFIG',
+      detail: 'no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}',
+    });
+  }
+
+  // 7. Raw dev fallback (NEW vs WDIO)
   const electronBin = platformElectronBin(cwd);
   const electronInspect = await inspectPath(electronBin);
   if (electronInspect.kind !== 'ok') {
@@ -404,6 +597,8 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
     cwd,
     forgeDetected,
     builderDetected,
+    viteDetected,
+    quasarDetected,
     packageJsonFound: true,
   };
   throw new LaunchResolutionError({
@@ -417,9 +612,14 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
 export const _internal = {
   platformElectronBin,
   detectForge,
+  detectForge6,
   detectBuilder,
+  detectVite,
+  detectQuasar,
   hasForgeConfig,
   hasBuilderConfig,
+  hasViteConfig,
+  hasQuasarConfig,
   inspectPath,
   homedir: os.homedir, // currently unused; kept available for future test helpers
 };

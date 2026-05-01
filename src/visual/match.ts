@@ -24,6 +24,7 @@ const { PNG } = pngjs;
 import pixelmatch from 'pixelmatch';
 import type { Page } from 'playwright';
 import { applyMask, autoMaskForPlatform, type MaskRegion } from './mask.js';
+import { generateDiffReport } from './diff-report.js';
 
 export interface ScreenshotMatchOptions {
   /** Logical name of this baseline — used as filename. Required. */
@@ -64,6 +65,8 @@ export type ScreenshotMatchResult =
       baselinePath: string;
       width: number;
       height: number;
+      /** Present only when result === 'fail': absolute path to the HTML report. */
+      diffReportPath?: string;
     }
   | {
       result: 'size-mismatch';
@@ -192,14 +195,36 @@ export function screenshotMatchFromBuffer(
   const diffPng = encodePng(diffData, current.width, current.height);
   fs.writeFileSync(diffPath, diffPng);
 
+  const passed = diffPercent <= maxDiffPercent;
+  let diffReportPath: string | undefined;
+  if (!passed) {
+    // On fail, also emit the side-by-side HTML report. We swallow report
+    // errors — the structured JSON result is the primary output and a
+    // missing HTML page must not turn a fail into a crash.
+    try {
+      const report = generateDiffReport({
+        name: options.name,
+        baselinePng: baselineBuffer,
+        currentPng: maskedCurrentBuffer,
+        diffPng,
+        diffPercent,
+        diffRoot,
+      });
+      diffReportPath = report.htmlPath;
+    } catch {
+      // intentionally ignored
+    }
+  }
+
   return {
-    result: diffPercent <= maxDiffPercent ? 'pass' : 'fail',
+    result: passed ? 'pass' : 'fail',
     diffPixels,
     diffPercent,
     diffImagePath: diffPath,
     baselinePath,
     width: current.width,
     height: current.height,
+    ...(diffReportPath ? { diffReportPath } : {}),
   };
 }
 

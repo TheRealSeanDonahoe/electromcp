@@ -1,20 +1,22 @@
 /**
- * T6.1 + T6.2 — Perf tool registrations.
+ * T6.1 + T6.2 + T6.3 — Perf tool registrations.
  *
  * Tools:
  *   - `app_perf_snapshot`     — single-shot startup + per-process metrics dump.
+ *                                Pass `includeFps: true` to opt into a 2s
+ *                                content_tracing pass that yields a real FPS
+ *                                number (T6.3 / v2.1 pull-back).
  *   - `app_perf_trace_start`  — begin contentTracing recording.
  *   - `app_perf_trace_stop`   — stop and persist trace JSON.
- *
- * `app_perf_assert` is intentionally not here — that's T6.3 in W5 (depends on
- * baseline storage). Adding it now would entangle this module with the
- * baseline-format API still being designed.
+ *   - `app_perf_assert`       — `expect(metric).toBeUnder(threshold)` matcher
+ *                                with absolute or baseline+tolerance modes.
  */
 import { z } from 'zod';
 import { jsonResult, errorResult } from './_format.js';
 import type { Telemetry } from '../telemetry.js';
 import { getPerfSnapshot } from '../perf/snapshot.js';
 import { startTrace, stopTrace } from '../perf/trace.js';
+import { runPerfAssert } from '../perf/assert.js';
 import { DEFAULT_INSTANCE_ID } from '../connection.js';
 
 type Server = {
@@ -34,16 +36,26 @@ export function registerPerfTools(server: Server, _telemetry: Telemetry): void {
       'Returns: startupMs (cold-start time, null in attach mode),',
       '  processMetrics (per-pid CPU/memory rows from app.getAppMetrics),',
       '  processMemoryInfo (main-process private/shared/resident bytes),',
-      '  recentFps (always null in v2.0 — extract from a perf trace instead).',
+      '  recentFps (null by default; pass includeFps:true to run a 2s trace and',
+      '  populate it with a real number plus sampleWindowMs / frameCount).',
       'Multi-instance safe: pass instanceId to target a specific app.',
     ].join('\n'),
     {
       instanceId: z.string().optional(),
+      includeFps: z.boolean().optional(),
+      fpsSampleMs: z.number().int().positive().optional(),
     },
     async (rawArgs) => {
-      const { instanceId } = rawArgs as { instanceId?: string };
+      const { instanceId, includeFps, fpsSampleMs } = rawArgs as {
+        instanceId?: string;
+        includeFps?: boolean;
+        fpsSampleMs?: number;
+      };
       try {
-        const snapshot = await getPerfSnapshot(instanceId ?? DEFAULT_INSTANCE_ID);
+        const snapshot = await getPerfSnapshot(instanceId ?? DEFAULT_INSTANCE_ID, {
+          includeFps,
+          fpsSampleMs,
+        });
         return jsonResult(snapshot);
       } catch (err) {
         return errorResult(err);
@@ -83,6 +95,50 @@ export function registerPerfTools(server: Server, _telemetry: Telemetry): void {
           },
           args.instanceId ?? DEFAULT_INSTANCE_ID,
         );
+        return jsonResult(result);
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'app_perf_assert',
+    [
+      'Assert a perf metric meets a threshold or stays within tolerance of a baseline.',
+      "Metrics: 'startupMs' | 'rss' | 'heap' | 'fps' | 'cpu'.",
+      'Mode 1 (absolute): pass `threshold`. Lower-is-better metrics pass when value <=',
+      '  threshold; fps passes when value >= threshold.',
+      'Mode 2 (baseline): pass `baseline` (path to a stored snapshot JSON) and optional',
+      '  `tolerance` (default 0.20 = +/-20%). Compares the same metric and asserts the',
+      '  drift is within the tolerance band.',
+      'For fps assertions, collect the snapshot with includeFps:true first or the',
+      '  result will fail open (recentFps unavailable).',
+      'Returns: { passed, actual, expected, mode, derivedBound?, tolerance?, message }.',
+    ].join('\n'),
+    {
+      metric: z.enum(['startupMs', 'rss', 'heap', 'fps', 'cpu']),
+      threshold: z.number().optional(),
+      tolerance: z.number().positive().optional(),
+      baseline: z.string().optional(),
+      instanceId: z.string().optional(),
+    },
+    async (rawArgs) => {
+      const args = rawArgs as {
+        metric: 'startupMs' | 'rss' | 'heap' | 'fps' | 'cpu';
+        threshold?: number;
+        tolerance?: number;
+        baseline?: string;
+        instanceId?: string;
+      };
+      try {
+        const result = await runPerfAssert({
+          metric: args.metric,
+          threshold: args.threshold,
+          tolerance: args.tolerance,
+          baseline: args.baseline,
+          instanceId: args.instanceId ?? DEFAULT_INSTANCE_ID,
+        });
         return jsonResult(result);
       } catch (err) {
         return errorResult(err);

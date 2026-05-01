@@ -1,14 +1,20 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
-exports[`LaunchResolutionError snapshots Forge config but no out/ build → FILE_NOT_FOUND + electron-forge make suggestion 1`] = `
-"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+exports[`LaunchResolutionError snapshots Forge 6 config but no out/ build → FILE_NOT_FOUND + electron-forge make suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 6 strategies).
 
 Resolution attempts:
-  1. [electron-forge] FILE_NOT_FOUND <TMP>/out/my-forge-app-<PLATFORM>/my-forge-app.app/Contents/MacOS/my-forge-app
+  1. [electron-forge] FILE_NOT_FOUND <TMP>/out/my-forge6-app-<PLATFORM>/my-forge6-app.app/Contents/MacOS/my-forge6-app
      Forge build artifact file does not exist
-  2. [electron-builder] NO_BUILDER_CONFIG
+  2. [electron-forge-6] FILE_NOT_FOUND <TMP>/out/my-forge6-app/<PLATFORM>/my-forge6-app.app/Contents/MacOS/my-forge6-app
+     Forge 6 build artifact file does not exist
+  3. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  3. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+  4. [electron-vite] NO_BUILDER_CONFIG
+     no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+  5. [quasar] NO_BUILDER_CONFIG
+     no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
+  6. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
 
 Detected: forge=true builder=false package.json=true
@@ -18,15 +24,65 @@ Suggested fix:
   $ npx electron-forge make"
 `;
 
+exports[`LaunchResolutionError snapshots Forge config but no out/ build → FILE_NOT_FOUND + electron-forge make suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 6 strategies).
+
+Resolution attempts:
+  1. [electron-forge] FILE_NOT_FOUND <TMP>/out/my-forge-app-<PLATFORM>/my-forge-app.app/Contents/MacOS/my-forge-app
+     Forge build artifact file does not exist
+  2. [electron-forge-6] FILE_NOT_FOUND <TMP>/out/my-forge-app/<PLATFORM>/my-forge-app.app/Contents/MacOS/my-forge-app
+     Forge 6 build artifact file does not exist
+  3. [electron-builder] NO_BUILDER_CONFIG
+     no electron-builder dep, build field, or electron-builder config file
+  4. [electron-vite] NO_BUILDER_CONFIG
+     no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+  5. [quasar] NO_BUILDER_CONFIG
+     no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
+  6. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+     node_modules/.bin/electron not usable: file does not exist
+
+Detected: forge=true builder=false package.json=true
+
+Suggested fix:
+  Electron Forge config detected, but no built binary was found in out/. Run a Forge build to produce one.
+  $ npx electron-forge make"
+`;
+
+exports[`LaunchResolutionError snapshots Quasar config but no dist/ build → FILE_NOT_FOUND + quasar build suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 5 strategies).
+
+Resolution attempts:
+  1. [electron-forge] NO_FORGE_CONFIG
+     no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
+  2. [electron-builder] NO_BUILDER_CONFIG
+     no electron-builder dep, build field, or electron-builder config file
+  3. [electron-vite] NO_BUILDER_CONFIG
+     no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+  4. [quasar] FILE_NOT_FOUND <TMP>/dist/electron-bundle/<PLATFORM>/MyQuasarApp.app/Contents/MacOS/MyQuasarApp
+     Quasar electron-bundle artifact file does not exist
+  5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+     node_modules/.bin/electron not usable: file does not exist
+
+Detected: forge=false builder=false package.json=true
+
+Suggested fix:
+  Quasar Framework config detected, but no built binary was found in dist/electron-bundle/. Run a Quasar electron build to produce one.
+  $ npx quasar build -m electron"
+`;
+
 exports[`LaunchResolutionError snapshots electron-builder config but no dist/ build → FILE_NOT_FOUND + electron-builder build suggestion 1`] = `
-"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 5 strategies).
 
 Resolution attempts:
   1. [electron-forge] NO_FORGE_CONFIG
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] FILE_NOT_FOUND <TMP>/dist/mac-arm64/MyBuilderApp.app/Contents/MacOS/MyBuilderApp
      electron-builder artifact file does not exist
-  3. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+  3. [electron-vite] NO_BUILDER_CONFIG
+     no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+  4. [quasar] NO_BUILDER_CONFIG
+     no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
+  5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
 
 Detected: forge=false builder=true package.json=true
@@ -34,6 +90,28 @@ Detected: forge=false builder=true package.json=true
 Suggested fix:
   electron-builder config detected, but no built binary was found in dist/. Run an electron-builder build to produce one.
   $ npx electron-builder build"
+`;
+
+exports[`LaunchResolutionError snapshots electron-vite config but no out/ build → FILE_NOT_FOUND + electron-vite build suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 5 strategies).
+
+Resolution attempts:
+  1. [electron-forge] NO_FORGE_CONFIG
+     no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
+  2. [electron-builder] NO_BUILDER_CONFIG
+     no electron-builder dep, build field, or electron-builder config file
+  3. [electron-vite] FILE_NOT_FOUND <TMP>/out/arm64/my-vite-app.app/Contents/MacOS/my-vite-app
+     electron-vite artifact file does not exist
+  4. [quasar] NO_BUILDER_CONFIG
+     no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
+  5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+     node_modules/.bin/electron not usable: file does not exist
+
+Detected: forge=false builder=false package.json=true
+
+Suggested fix:
+  electron-vite config detected, but no built binary was found in out/<arch>/. Run an electron-vite build to produce one.
+  $ npx electron-vite build"
 `;
 
 exports[`LaunchResolutionError snapshots empty directory (no package.json) → NO_PACKAGE_JSON + create-package-json suggestion 1`] = `
@@ -51,14 +129,18 @@ Suggested fix:
 `;
 
 exports[`LaunchResolutionError snapshots neither forge nor builder config → install-electron + add main field suggestion 1`] = `
-"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 5 strategies).
 
 Resolution attempts:
   1. [electron-forge] NO_FORGE_CONFIG
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  3. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+  3. [electron-vite] NO_BUILDER_CONFIG
+     no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+  4. [quasar] NO_BUILDER_CONFIG
+     no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
+  5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
 
 Detected: forge=false builder=false package.json=true
@@ -69,14 +151,18 @@ Suggested fix:
 `;
 
 exports[`LaunchResolutionError snapshots package.json#main set but file missing → MAIN_FILE_NOT_FOUND 1`] = `
-"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 5 strategies).
 
 Resolution attempts:
   1. [electron-forge] NO_FORGE_CONFIG
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  3. [package.json#main] MAIN_FILE_NOT_FOUND <TMP>/src/does-not-exist.js
+  3. [electron-vite] NO_BUILDER_CONFIG
+     no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+  4. [quasar] NO_BUILDER_CONFIG
+     no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
+  5. [package.json#main] MAIN_FILE_NOT_FOUND <TMP>/src/does-not-exist.js
      package.json#main = "src/does-not-exist.js" but file does not exist
 
 Detected: forge=false builder=false package.json=true

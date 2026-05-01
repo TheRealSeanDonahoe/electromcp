@@ -50,7 +50,11 @@ export function installShellStubInMain(
     if (slot.mode === 'real') {
       return slot.original(u);
     }
-    // 'capture' / 'noop' — record but do not open.
+    if (slot.mode === 'noop') {
+      // Silently swallow — no record, no open.
+      return;
+    }
+    // 'capture' — record, do not open.
     slot.captured.push(String(u));
   };
   slot.installed = true;

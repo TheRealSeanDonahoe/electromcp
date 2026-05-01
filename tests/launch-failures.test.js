@@ -176,6 +176,84 @@ describe('LaunchResolutionError snapshots', () => {
 
     expect(normalize(err.toString(), tmp)).toMatchSnapshot();
   });
+
+  test('Forge 6 config but no out/ build → FILE_NOT_FOUND + electron-forge make suggestion', async () => {
+    const tmp = await makeTmpDir('forge6');
+    created.push(tmp);
+    await writeJSON(path.join(tmp, 'package.json'), {
+      name: 'my-forge6-app',
+      version: '0.0.0',
+      devDependencies: { '@electron-forge/cli': '^6.4.2', electron: '^25.0.0' },
+    });
+    await writeFile(path.join(tmp, 'forge.config.js'), 'module.exports = { packagerConfig: {} };');
+    // no out/ directory, no node_modules
+
+    const err = await expectLaunchFailure(tmp);
+    expect(err.context.forgeDetected).toBe(true);
+    expect(err.context.builderDetected).toBe(false);
+    expect(err.suggestion.kind).toBe('forge');
+    expect(err.suggestion.command).toBe('npx electron-forge make');
+    // Both Forge 7 and Forge 6 layouts should record FILE_NOT_FOUND attempts.
+    const forge7Attempt = err.attempts.find((a) => a.step === 'electron-forge');
+    expect(forge7Attempt.reason).toBe('FILE_NOT_FOUND');
+    const forge6Attempt = err.attempts.find((a) => a.step === 'electron-forge-6');
+    expect(forge6Attempt).toBeDefined();
+    expect(forge6Attempt.reason).toBe('FILE_NOT_FOUND');
+
+    expect(normalize(err.toString(), tmp)).toMatchSnapshot();
+  });
+
+  test('electron-vite config but no out/ build → FILE_NOT_FOUND + electron-vite build suggestion', async () => {
+    const tmp = await makeTmpDir('vite');
+    created.push(tmp);
+    await writeJSON(path.join(tmp, 'package.json'), {
+      name: 'my-vite-app',
+      version: '0.0.0',
+      devDependencies: { 'electron-vite': '^2.0.0', electron: '^29.0.0' },
+    });
+    await writeFile(path.join(tmp, 'electron.vite.config.js'), 'module.exports = {};');
+    // no out/ directory, no node_modules
+
+    const err = await expectLaunchFailure(tmp);
+    expect(err.context.forgeDetected).toBe(false);
+    expect(err.context.builderDetected).toBe(false);
+    expect(err.context.viteDetected).toBe(true);
+    expect(err.suggestion.kind).toBe('vite');
+    expect(err.suggestion.command).toBe('npx electron-vite build');
+    const viteAttempt = err.attempts.find((a) => a.step === 'electron-vite');
+    expect(viteAttempt).toBeDefined();
+    expect(viteAttempt.reason).toBe('FILE_NOT_FOUND');
+
+    expect(normalize(err.toString(), tmp)).toMatchSnapshot();
+  });
+
+  test('Quasar config but no dist/ build → FILE_NOT_FOUND + quasar build suggestion', async () => {
+    const tmp = await makeTmpDir('quasar');
+    created.push(tmp);
+    await writeJSON(path.join(tmp, 'package.json'), {
+      name: 'my-quasar-app',
+      version: '0.0.0',
+      productName: 'MyQuasarApp',
+      devDependencies: { '@quasar/app-vite': '^1.7.0', electron: '^29.0.0' },
+    });
+    await writeFile(
+      path.join(tmp, 'quasar.config.js'),
+      'module.exports = function () { return { electron: {} }; };',
+    );
+    // no dist/ directory, no node_modules
+
+    const err = await expectLaunchFailure(tmp);
+    expect(err.context.forgeDetected).toBe(false);
+    expect(err.context.builderDetected).toBe(false);
+    expect(err.context.quasarDetected).toBe(true);
+    expect(err.suggestion.kind).toBe('quasar');
+    expect(err.suggestion.command).toBe('npx quasar build -m electron');
+    const quasarAttempt = err.attempts.find((a) => a.step === 'quasar');
+    expect(quasarAttempt).toBeDefined();
+    expect(quasarAttempt.reason).toBe('FILE_NOT_FOUND');
+
+    expect(normalize(err.toString(), tmp)).toMatchSnapshot();
+  });
 });
 
 describe('LaunchResolutionError shape', () => {

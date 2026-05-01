@@ -462,10 +462,24 @@ export interface ColdStartResult {
 }
 
 /**
- * Restart the app with the deep-link URL prepended to argv.
+ * Restart the app with the deep-link URL appended to argv.
  *
  * Wraps `stopApp` + `connect`, reusing the original connectOptions so the
  * same binary path / cwd / debug port resolution applies.
+ *
+ * IMPORTANT — argv ordering: the URL is **appended** after the original args,
+ * not prepended. Electron's CLI parser treats the first positional non-flag
+ * arg as the path to the app entry script. If the URL came first, Electron
+ * would try to load `myscheme://...` as a resource and the main process would
+ * hang before booting (this was the v2.0 W4 bug). Putting the URL after the
+ * entry script preserves boot order and matches what a real OS handoff does
+ * when launching a Win/Linux registered handler — the URL trails the exec.
+ *
+ * The fixture/test app reads `process.argv` and picks out the URL by regex,
+ * so position-independence is preserved as long as the URL is somewhere in
+ * argv. After cold start, on macOS we additionally emit `open-url` so apps
+ * that only listen for the macOS event (and not argv) still see the URL —
+ * this mirrors the real macOS LaunchServices flow.
  */
 export async function simulateColdStart(opts: ColdStartOptions): Promise<ColdStartResult> {
   validateUrl(opts.url);
@@ -482,12 +496,14 @@ export async function simulateColdStart(opts: ColdStartOptions): Promise<ColdSta
     );
   }
 
+  // Stop the existing app cleanly. If stopApp times out (rare — happens when
+  // the renderer is blocked), we still proceed: a stale Electron sticks around
+  // for a moment but Playwright's next launch is independent.
   await stopApp(opts.stopTimeoutMs ?? 5000, instanceId).catch(() => undefined);
 
-  // Prepend the URL — most apps inspect process.argv early; a few read after
-  // app.ready. Either way, "URL is the first non-flag arg" is the contract
-  // Electron itself documents for the second-instance path.
-  const newArgs = [opts.url, ...(opts.extraArgs ?? co.args ?? [])];
+  // Append the URL (NOT prepend — see contract note above).
+  const baseArgs = opts.extraArgs ?? co.args ?? [];
+  const newArgs = [...baseArgs, opts.url];
 
   const conn = await connect(
     {
@@ -497,11 +513,175 @@ export async function simulateColdStart(opts: ColdStartOptions): Promise<ColdSta
     instanceId,
   );
 
+  // macOS handoff parity: the OS dispatches deep-links via the `open-url`
+  // event rather than argv. Emit it post-ready so apps that only read the
+  // event (e.g. ones using `app.on('open-url', ...)` and ignore argv) see
+  // the URL on cold-start. argv path remains populated for apps that read
+  // it directly. This is a no-op when there is no listener.
+  if (process.platform === 'darwin' && conn.electronApp) {
+    try {
+      const app = conn.electronApp as unknown as {
+        evaluate: <T>(fn: (electron: unknown, url: string) => T, url: string) => Promise<T>;
+      };
+      await app.evaluate((electron, url) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const a = (electron as any).app as {
+          emit: (name: string, ...args: unknown[]) => boolean;
+          whenReady: () => Promise<void>;
+        };
+        return a.whenReady().then(() => {
+          const fakeEvent = { preventDefault: (): void => undefined, defaultPrevented: false };
+          a.emit('open-url', fakeEvent, url);
+        });
+      }, opts.url);
+    } catch {
+      // Best-effort. argv path still carried the URL; apps that read argv work.
+    }
+  }
+
   return {
     url: opts.url,
     argv: newArgs,
     mode: conn.mode,
   };
+}
+
+// ---------------------------------------------------------------------------
+// T5.8 — assert
+// ---------------------------------------------------------------------------
+
+export type DeeplinkSource = 'open-url' | 'second-instance' | 'argv';
+
+export interface AssertOptions {
+  /** Required scheme (e.g. `myapp`). Optional — omit to match any scheme. */
+  scheme?: string;
+  /** Path component to match (substring of the path, no `?query`). Optional. */
+  path?: string;
+  /** Required query params (subset match — extra params on the event are OK). */
+  params?: Record<string, string>;
+  /** Required source. Omit to match any. */
+  source?: DeeplinkSource;
+  instanceId?: string;
+}
+
+export interface DeeplinkEvent {
+  source: DeeplinkSource;
+  url: string;
+  ts: number;
+}
+
+export interface AssertResult {
+  matched: true;
+  event: DeeplinkEvent;
+  /** Index into the fixture's events[] for diagnostics. */
+  index: number;
+}
+
+/**
+ * Assert that the most recent matching deep-link event was received.
+ *
+ * Reads `globalThis.__deeplink__.events` from the running fixture (or any app
+ * that maintains the same shape — see fixtures/deeplink-app/main.js for the
+ * minimal contract) and walks events newest-first looking for a match.
+ *
+ * Match semantics (all provided fields must match):
+ *   - `scheme`     — exact match against the URL's scheme component.
+ *   - `path`       — substring match against the URL's path/host component
+ *                    (everything after `<scheme>:` and before `?`). Substring
+ *                    so callers don't have to worry about leading `//`.
+ *   - `params`     — every key/value must be present (exact). Extra params on
+ *                    the captured URL are allowed (subset match).
+ *   - `source`     — exact match: 'open-url' | 'second-instance' | 'argv'.
+ *
+ * Throws a structured `Error` on no match, listing the most recent few events
+ * so callers can diagnose drift quickly.
+ */
+export async function assertDeeplink(opts: AssertOptions = {}): Promise<AssertResult> {
+  const instanceId = opts.instanceId ?? DEFAULT_INSTANCE_ID;
+  const conn = await getConnectionLive(instanceId);
+  if (!conn.electronApp) {
+    throw new Error(
+      'assertDeeplink requires a launch-mode connection (electronApp). The fixture exposes its event log via globalThis.__deeplink__ in main; CDP-attach has no main-process reach.',
+    );
+  }
+
+  const app = conn.electronApp as unknown as {
+    evaluate: <T>(fn: () => T) => Promise<T>;
+  };
+
+  const events = await app.evaluate((): DeeplinkEvent[] => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const dl = (globalThis as any).__deeplink__;
+    if (!dl || !Array.isArray(dl.events)) return [];
+    return dl.events as DeeplinkEvent[];
+  });
+
+  // Walk newest-first; return on first match.
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (matches(ev, opts)) {
+      return { matched: true, event: ev, index: i };
+    }
+  }
+
+  // No match — throw a structured error including up to the 3 most recent
+  // events so the caller can see what was actually captured.
+  const recent = events.slice(-3).map((e) => `  - [${e.source}] ${e.url}`).join('\n');
+  const criteria = JSON.stringify(opts);
+  const seenCount = events.length;
+  throw new Error(
+    `assertDeeplink: no event matched ${criteria}. ${seenCount} event(s) captured` +
+      (recent ? `; most recent:\n${recent}` : ' (none).'),
+  );
+}
+
+function matches(ev: DeeplinkEvent, opts: AssertOptions): boolean {
+  if (opts.source && ev.source !== opts.source) return false;
+  const parsed = parseUrl(ev.url);
+  if (!parsed) return false;
+  if (opts.scheme && parsed.scheme !== opts.scheme) return false;
+  if (opts.path && !parsed.pathAndHost.includes(opts.path)) return false;
+  if (opts.params) {
+    for (const [k, v] of Object.entries(opts.params)) {
+      if (parsed.params[k] !== v) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Lightweight URL parser tolerant of arbitrary custom schemes (`myapp://x`,
+ * `myapp:x`, etc). Returns null on schemeless inputs.
+ *
+ * Why not `new URL(...)`? Many Electron apps use opaque-scheme URIs like
+ * `myapp:somepath?x=1` that the WHATWG URL parser rejects unless the scheme
+ * is registered as "special". We control the parsing instead.
+ */
+function parseUrl(
+  url: string,
+): { scheme: string; pathAndHost: string; params: Record<string, string> } | null {
+  const m = /^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$/.exec(url);
+  if (!m) return null;
+  const scheme = m[1];
+  let rest = m[2];
+  // Strip leading `//` (authority marker for hierarchical schemes).
+  if (rest.startsWith('//')) rest = rest.slice(2);
+  const qIdx = rest.indexOf('?');
+  const pathAndHost = qIdx === -1 ? rest : rest.slice(0, qIdx);
+  const query = qIdx === -1 ? '' : rest.slice(qIdx + 1);
+  const params: Record<string, string> = {};
+  if (query) {
+    for (const part of query.split('&')) {
+      if (!part) continue;
+      const eq = part.indexOf('=');
+      if (eq === -1) {
+        params[decodeURIComponent(part)] = '';
+      } else {
+        params[decodeURIComponent(part.slice(0, eq))] = decodeURIComponent(part.slice(eq + 1));
+      }
+    }
+  }
+  return { scheme, pathAndHost, params };
 }
 
 // ---------------------------------------------------------------------------

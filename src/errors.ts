@@ -93,7 +93,10 @@ export type LaunchResolutionStep =
   | 'explicit-entry-point'
   | 'package.json'
   | 'electron-forge'
+  | 'electron-forge-6'
   | 'electron-builder'
+  | 'electron-vite'
+  | 'quasar'
   | 'raw-dev'
   | 'package.json#main';
 
@@ -111,6 +114,8 @@ export interface LaunchAttempt {
 export type LaunchSuggestion =
   | { kind: 'forge'; command: string; explanation: string }
   | { kind: 'builder'; command: string; explanation: string }
+  | { kind: 'vite'; command: string; explanation: string }
+  | { kind: 'quasar'; command: string; explanation: string }
   | { kind: 'install-electron'; command: string; explanation: string }
   | { kind: 'fix-main'; command: string; explanation: string }
   | { kind: 'create-package-json'; command: string; explanation: string };
@@ -122,6 +127,10 @@ export interface LaunchResolutionContext {
   forgeDetected: boolean;
   /** True if we found `electron-builder` dep, `build` field, or `electron-builder.*` config. */
   builderDetected: boolean;
+  /** True if we found `electron-vite` dep + `electron.vite.config.*` config. */
+  viteDetected?: boolean;
+  /** True if we found `@quasar/app-*` dep + `quasar.config.*` config. */
+  quasarDetected?: boolean;
   /** True if `package.json` was readable. */
   packageJsonFound: boolean;
 }
@@ -250,6 +259,22 @@ export function suggestLaunchFix(
       command: 'npx electron-builder build',
       explanation:
         'electron-builder config detected, but no built binary was found in dist/. Run an electron-builder build to produce one.',
+    };
+  }
+  if (ctx.viteDetected) {
+    return {
+      kind: 'vite',
+      command: 'npx electron-vite build',
+      explanation:
+        'electron-vite config detected, but no built binary was found in out/<arch>/. Run an electron-vite build to produce one.',
+    };
+  }
+  if (ctx.quasarDetected) {
+    return {
+      kind: 'quasar',
+      command: 'npx quasar build -m electron',
+      explanation:
+        'Quasar Framework config detected, but no built binary was found in dist/electron-bundle/. Run a Quasar electron build to produce one.',
     };
   }
   return {

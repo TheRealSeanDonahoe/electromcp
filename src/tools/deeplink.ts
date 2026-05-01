@@ -20,6 +20,7 @@ import {
   unregisterDeeplinkScheme,
   fireDeeplink,
   simulateColdStart,
+  assertDeeplink,
 } from '../harness/deeplink.js';
 import type { Telemetry } from '../telemetry.js';
 
@@ -144,29 +145,37 @@ export function registerDeeplinkTools(server: Server, _telemetry: Telemetry): vo
   );
 
   // ---------------------------------------------------------------------------
-  // T5.8 — assert (W5 placeholder)
+  // T5.8 — assert
   // ---------------------------------------------------------------------------
-  // Wired in W5 once the `app.on('open-url' / 'second-instance')` capture
-  // registry lands. Until then, this returns a structured stub so callers
-  // know it's intentional, not missing.
   server.tool(
     'app_deeplink_assert',
     [
-      'PLACEHOLDER (W5).',
-      'Will assert against captured deep-link events: count, last URL, query params, etc.',
-      'Currently returns { implemented: false } so consumers can feature-detect.',
+      'Assert that the most recent matching deep-link event was received by the app.',
+      'Reads `globalThis.__deeplink__.events` from main (the fixture/app must publish this — see fixtures/deeplink-app/main.js).',
+      'All provided fields must match (subset semantics for params). Walks events newest-first and throws if no match found.',
+      'Sources: `open-url` (macOS), `second-instance` (Win/Linux warm-start), `argv` (cold-start initial URL).',
     ].join('\n'),
     {
-      url: z.string().optional(),
-      count: z.number().optional(),
+      scheme: z.string().optional(),
+      path: z.string().optional(),
+      params: z.record(z.string(), z.string()).optional(),
+      source: z.enum(['open-url', 'second-instance', 'argv']).optional(),
       instanceId: z.string().optional(),
     },
-    async (_args) => {
-      return jsonResult({
-        implemented: false,
-        eta: 'W5',
-        note: 'Use app_deeplink_fire and inspect your app\'s own state / app_console_logs in the meantime.',
-      });
+    async (args) => {
+      const { scheme, path, params, source, instanceId } = args as {
+        scheme?: string;
+        path?: string;
+        params?: Record<string, string>;
+        source?: 'open-url' | 'second-instance' | 'argv';
+        instanceId?: string;
+      };
+      try {
+        const result = await assertDeeplink({ scheme, path, params, source, instanceId });
+        return jsonResult(result);
+      } catch (err) {
+        return errorResult(err);
+      }
     },
   );
 }

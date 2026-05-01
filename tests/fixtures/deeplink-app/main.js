@@ -20,9 +20,15 @@ const initialUrl = initialArgv.find((a, i) => i > 0 && /^[a-zA-Z][a-zA-Z0-9+.-]*
 const state = {
   initialArgv,
   initialUrl,
-  events: [], // { source: 'open-url'|'second-instance', url, ts }
+  events: [], // { source: 'open-url'|'second-instance'|'argv', url, ts }
 };
 globalThis.__deeplink__ = state;
+
+// Record the cold-start URL as an `argv` event so app_deeplink_assert can
+// match against any source uniformly (open-url / second-instance / argv).
+if (initialUrl) {
+  state.events.push({ source: 'argv', url: initialUrl, ts: Date.now() });
+}
 
 // ---- listeners -------------------------------------------------------------
 app.on('open-url', (event, url) => {
