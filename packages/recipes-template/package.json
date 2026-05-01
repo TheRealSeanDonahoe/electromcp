@@ -1,0 +1,19 @@
+{
+  "name": "@electromcp/recipes-template",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reusable recipe template — wires auth_scope, PII redaction, audit log, readonly default, and version-pinned selectors (T7.1)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js"
+  },
+  "peerDependencies": {
+    "electromcp": "*",
+    "@electromcp/selector-tools": "*"
+  },
+  "license": "MIT"
+}

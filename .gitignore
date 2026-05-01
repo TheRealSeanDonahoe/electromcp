@@ -1,6 +1,7 @@
 node_modules/
 !tests/fixtures/**/node_modules/
 build/
+packages/*/dist/
 *.log
 .DS_Store
 ~/.electron-mcp/

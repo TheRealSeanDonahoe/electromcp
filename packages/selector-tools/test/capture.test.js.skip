@@ -1,0 +1,11 @@
+// PLACEHOLDER — capture.ts integration coverage is deferred to W7.
+//
+// captureSelectors() requires a live Electron fixture (Slack-like) to drive
+// through real states and snapshot the a11y tree. We do NOT mock Playwright
+// here because mocked snapshots would prove nothing about the real walk.
+// Recipe-track tests in W7 (T7.2 onwards) exercise this path end-to-end with
+// the actual Slack/Discord fixtures.
+//
+// Until then, walkA11yTree() is unit-tested implicitly via the recipes in W7
+// and explicitly via any future fixture-based test added under
+// tests/fixtures/.
