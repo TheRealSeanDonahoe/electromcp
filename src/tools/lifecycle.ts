@@ -10,22 +10,53 @@ type Server = {
 export function registerLifecycleTools(server: Server, _telemetry: Telemetry): void {
   server.tool(
     'app_launch',
-    'Launch an Electron app and connect to it via Playwright.',
+    [
+      'Launch an Electron app and connect to it via Playwright.',
+      'Zero-config: omit executablePath to auto-resolve in this order:',
+      '  1) appBinaryPath — explicit pre-built binary path',
+      '  2) appEntryPoint — node_modules/.bin/electron + [entryPoint]',
+      '  3) Electron Forge auto-detect (out/<name>-<platform>-<arch>/...)',
+      '  4) electron-builder auto-detect (dist/{mac,mac-arm64,win-unpacked,linux-unpacked}/...)',
+      '  5) Raw dev fallback — node_modules/.bin/electron + [package.json#main]',
+    ].join('\n'),
     {
-      executablePath: z.string(),
+      executablePath: z.string().optional(),
+      appBinaryPath: z.string().optional(),
+      appEntryPoint: z.string().optional(),
+      cwd: z.string().optional(),
       args: z.array(z.string()).optional(),
       debugPort: z.number().optional(),
       harPath: z.string().optional(),
     },
     async (args) => {
-      const { executablePath, args: appArgs, debugPort, harPath } = args as {
-        executablePath: string;
+      const {
+        executablePath,
+        appBinaryPath,
+        appEntryPoint,
+        cwd,
+        args: appArgs,
+        debugPort,
+        harPath,
+      } = args as {
+        executablePath?: string;
+        appBinaryPath?: string;
+        appEntryPoint?: string;
+        cwd?: string;
         args?: string[];
         debugPort?: number;
         harPath?: string;
       };
       try {
-        const conn = await connect({ mode: 'launch', executablePath, args: appArgs, port: debugPort, harPath });
+        const conn = await connect({
+          mode: 'launch',
+          executablePath,
+          appBinaryPath,
+          appEntryPoint,
+          cwd,
+          args: appArgs,
+          port: debugPort,
+          harPath,
+        });
         const pages = conn.electronApp ? await conn.electronApp.windows() : [conn.page];
         return jsonResult({ connected: true, mode: 'launch', windows: pages.length });
       } catch (err) {

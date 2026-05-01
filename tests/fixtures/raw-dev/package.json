@@ -1,0 +1,10 @@
+{
+  "name": "raw-dev-fixture",
+  "version": "1.0.0",
+  "type": "commonjs",
+  "main": "main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "^29.0.0"
+  }
+}

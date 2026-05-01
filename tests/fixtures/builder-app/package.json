@@ -1,0 +1,18 @@
+{
+  "name": "builder-app",
+  "version": "1.0.0",
+  "type": "commonjs",
+  "main": "src/main.js",
+  "private": true,
+  "devDependencies": {
+    "electron": "^29.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.electromcp.builder-app",
+    "productName": "builder-app",
+    "directories": {
+      "output": "dist"
+    }
+  }
+}

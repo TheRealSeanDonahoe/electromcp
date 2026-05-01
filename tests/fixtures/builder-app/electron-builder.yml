@@ -1,0 +1,4 @@
+appId: com.electromcp.builder-app
+productName: builder-app
+directories:
+  output: dist

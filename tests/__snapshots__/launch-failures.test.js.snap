@@ -1,0 +1,87 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`LaunchResolutionError snapshots Forge config but no out/ build → FILE_NOT_FOUND + electron-forge make suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+
+Resolution attempts:
+  1. [electron-forge] FILE_NOT_FOUND <TMP>/out/my-forge-app-<PLATFORM>/my-forge-app.app/Contents/MacOS/my-forge-app
+     Forge build artifact file does not exist
+  2. [electron-builder] NO_BUILDER_CONFIG
+     no electron-builder dep, build field, or electron-builder config file
+  3. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+     node_modules/.bin/electron not usable: file does not exist
+
+Detected: forge=true builder=false package.json=true
+
+Suggested fix:
+  Electron Forge config detected, but no built binary was found in out/. Run a Forge build to produce one.
+  $ npx electron-forge make"
+`;
+
+exports[`LaunchResolutionError snapshots electron-builder config but no dist/ build → FILE_NOT_FOUND + electron-builder build suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+
+Resolution attempts:
+  1. [electron-forge] NO_FORGE_CONFIG
+     no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
+  2. [electron-builder] FILE_NOT_FOUND <TMP>/dist/mac-arm64/MyBuilderApp.app/Contents/MacOS/MyBuilderApp
+     electron-builder artifact file does not exist
+  3. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+     node_modules/.bin/electron not usable: file does not exist
+
+Detected: forge=false builder=true package.json=true
+
+Suggested fix:
+  electron-builder config detected, but no built binary was found in dist/. Run an electron-builder build to produce one.
+  $ npx electron-builder build"
+`;
+
+exports[`LaunchResolutionError snapshots empty directory (no package.json) → NO_PACKAGE_JSON + create-package-json suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 1 strategy).
+
+Resolution attempts:
+  1. [package.json] NO_PACKAGE_JSON <TMP>/package.json
+     no package.json at this path; cannot auto-detect any archetype
+
+Detected: forge=false builder=false package.json=false
+
+Suggested fix:
+  No package.json found in this directory. Initialize one and install Electron to launch a raw-dev app.
+  $ npm init -y && npm install electron --save-dev"
+`;
+
+exports[`LaunchResolutionError snapshots neither forge nor builder config → install-electron + add main field suggestion 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+
+Resolution attempts:
+  1. [electron-forge] NO_FORGE_CONFIG
+     no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
+  2. [electron-builder] NO_BUILDER_CONFIG
+     no electron-builder dep, build field, or electron-builder config file
+  3. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
+     node_modules/.bin/electron not usable: file does not exist
+
+Detected: forge=false builder=false package.json=true
+
+Suggested fix:
+  Neither Electron Forge nor electron-builder were detected. Install electron as a devDependency and add "main": "main.js" to package.json for raw-dev launching.
+  $ npm install electron --save-dev"
+`;
+
+exports[`LaunchResolutionError snapshots package.json#main set but file missing → MAIN_FILE_NOT_FOUND 1`] = `
+"LaunchResolutionError: Could not auto-resolve Electron binary for <TMP> (tried 3 strategies).
+
+Resolution attempts:
+  1. [electron-forge] NO_FORGE_CONFIG
+     no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
+  2. [electron-builder] NO_BUILDER_CONFIG
+     no electron-builder dep, build field, or electron-builder config file
+  3. [package.json#main] MAIN_FILE_NOT_FOUND <TMP>/src/does-not-exist.js
+     package.json#main = "src/does-not-exist.js" but file does not exist
+
+Detected: forge=false builder=false package.json=true
+
+Suggested fix:
+  package.json has a "main" field, but the referenced entry file is missing. Fix the path or restore the file.
+  $ check that the file referenced by "main" in package.json actually exists"
+`;

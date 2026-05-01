@@ -1,6 +1,9 @@
 import { chromium, _electron as electron } from 'playwright';
 import type { ElectronApplication, Page } from 'playwright';
 import { ClassifiedError, withRetry } from './errors.js';
+import { resolveExecutablePath, LaunchResolutionError } from './launch-resolver.js';
+import { wrapForLinuxCI } from './linux-ci.js';
+import { checkAndMaybeInstallAppArmor } from './apparmor.js';
 import type { AppConnection, WindowInfo, ConsoleEntry } from './types.js';
 // chrome-remote-interface ships no bundled types; import dynamically to avoid TS7016
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -14,6 +17,12 @@ export interface ConnectOptions {
   url?: string;
   harPath?: string;
   videoDir?: string;
+  /** Optional working directory for zero-config resolution (defaults to process.cwd()). */
+  cwd?: string;
+  /** Explicit pre-built binary path (alias for executablePath in resolver chain). */
+  appBinaryPath?: string;
+  /** Entry point JS file when launching via bundled `node_modules/.bin/electron`. */
+  appEntryPoint?: string;
 }
 
 // Module state
@@ -79,14 +88,57 @@ async function connectWithBackoff(options: ConnectOptions): Promise<AppConnectio
 
 async function doConnect(options: ConnectOptions): Promise<AppConnection> {
   if (options.mode === 'launch') {
-    const executablePath = options.executablePath;
+    let executablePath = options.executablePath;
+    let resolvedArgs: string[] = [];
+
     if (!executablePath) {
-      throw new ClassifiedError('invalid_input', 'executablePath is required for launch mode');
+      try {
+        const resolved = await resolveExecutablePath({
+          cwd: options.cwd,
+          appBinaryPath: options.appBinaryPath,
+          appEntryPoint: options.appEntryPoint,
+        });
+        executablePath = resolved.executablePath;
+        resolvedArgs = resolved.args;
+      } catch (err) {
+        if (err instanceof LaunchResolutionError) {
+          const detail = err.attempts
+            .map((a) => `  - ${a.step}: ${a.reason}`)
+            .join('\n');
+          throw new ClassifiedError(
+            'invalid_input',
+            `${err.message}\nAttempted resolution steps:\n${detail}\nPass executablePath, appBinaryPath, or appEntryPoint to override.`,
+            err,
+          );
+        }
+        throw err;
+      }
+    }
+
+    const baseArgs = [
+      ...resolvedArgs,
+      ...(options.args ?? []),
+      `--remote-debugging-port=${options.port ?? 0}`,
+    ];
+
+    // Linux CI: when no DISPLAY/WAYLAND_DISPLAY, wrap the launch under
+    // `xvfb-run` so the Electron process gets a virtual framebuffer.
+    // No-op on macOS, Windows, or Linux with a display already present.
+    let spawnCmd = executablePath as string;
+    let spawnArgs = baseArgs;
+    if (process.platform === 'linux') {
+      // Surface AppArmor restrictions (Ubuntu 24.04+) before launch so the
+      // user gets a structured warning rather than a cryptic crash. Cheap
+      // (two file reads) and runs in parallel with the rest of doConnect.
+      await checkAndMaybeInstallAppArmor().catch(() => undefined);
+      const wrapped = wrapForLinuxCI({ cmd: spawnCmd, args: spawnArgs });
+      spawnCmd = wrapped.cmd;
+      spawnArgs = wrapped.args;
     }
 
     const electronApp: ElectronApplication = await electron.launch({
-      executablePath,
-      args: [...(options.args ?? []), `--remote-debugging-port=${options.port ?? 0}`],
+      executablePath: spawnCmd,
+      args: spawnArgs,
       ...(options.harPath && { recordHar: { path: options.harPath } }),
       ...(options.videoDir && { recordVideo: { dir: options.videoDir } }),
     });
