@@ -1,0 +1,7 @@
+{
+  "name": "electromcp-deeplink-fixture",
+  "version": "1.0.0",
+  "type": "commonjs",
+  "main": "main.js",
+  "private": true
+}

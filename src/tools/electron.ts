@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { getConnection, isCrashDetected } from '../connection.js';
 import { jsonResult, errorResult } from './_format.js';
+import { resolveInstanceId, runWithInstance, INSTANCE_ID_DESCRIPTION } from './_middleware.js';
 import type { Telemetry } from '../telemetry.js';
+import type { ToolResult } from '../types.js';
 
 type Server = {
   tool: (name: string, description: string, schema: unknown, handler: (args: unknown) => Promise<unknown>) => void;
@@ -14,27 +16,32 @@ export function registerElectronTools(server: Server, _telemetry: Telemetry): vo
     {
       channel: z.string(),
       args: z.array(z.unknown()).optional().default([]),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },
-    async (args) => {
-      const { channel, args: ipcArgs } = args as { channel: string; args: unknown[] };
-      try {
-        const conn = getConnection();
-        // Always send from renderer context — ipcRenderer is a renderer-process module.
-        // electronApp.evaluate() runs in the main process where ipcRenderer is undefined.
-        await conn.page.evaluate(
-          ([ch, ...a]: unknown[]) => {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const ipc = (window as any).electron?.ipcRenderer
-              ?? (typeof require !== 'undefined' ? (require as any)('electron')?.ipcRenderer : undefined);
-            if (!ipc) throw new Error('ipcRenderer not accessible — expose it via contextBridge or enable nodeIntegration');
-            ipc.send(ch, ...a);
-          },
-          [channel, ...ipcArgs],
-        );
-        return jsonResult({ sent: channel, args: ipcArgs });
-      } catch (err) {
-        return errorResult(err);
-      }
+    async (args): Promise<ToolResult> => {
+      const { channel, args: ipcArgs, instanceId } = args as {
+        channel: string;
+        args: unknown[];
+        instanceId?: string;
+      };
+      return runWithInstance(instanceId, { autoWindowSwitch: true }, async () => {
+        try {
+          const conn = getConnection(resolveInstanceId(instanceId));
+          await conn.page.evaluate(
+            ([ch, ...a]: unknown[]) => {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const ipc = (window as any).electron?.ipcRenderer
+                ?? (typeof require !== 'undefined' ? (require as any)('electron')?.ipcRenderer : undefined);
+              if (!ipc) throw new Error('ipcRenderer not accessible — expose it via contextBridge or enable nodeIntegration');
+              ipc.send(ch, ...a);
+            },
+            [channel, ...ipcArgs],
+          );
+          return jsonResult({ sent: channel, args: ipcArgs });
+        } catch (err) {
+          return errorResult(err);
+        }
+      });
     },
   );
 
@@ -44,11 +51,16 @@ export function registerElectronTools(server: Server, _telemetry: Telemetry): vo
     {
       type: z.enum(['open', 'save', 'message', 'question']),
       returnValue: z.unknown(),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },
-    async (args) => {
-      const { type, returnValue } = args as { type: 'open' | 'save' | 'message' | 'question'; returnValue: unknown };
+    async (args): Promise<ToolResult> => {
+      const { type, returnValue, instanceId } = args as {
+        type: 'open' | 'save' | 'message' | 'question';
+        returnValue: unknown;
+        instanceId?: string;
+      };
       try {
-        const conn = getConnection();
+        const conn = getConnection(resolveInstanceId(instanceId));
         if (conn.electronApp) {
           const methodMap: Record<string, string> = {
             open: 'showOpenDialog',
@@ -94,13 +106,15 @@ export function registerElectronTools(server: Server, _telemetry: Telemetry): vo
     'Wait until a renderer crash is detected or the timeout elapses.',
     {
       timeoutMs: z.number().optional().default(10000),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },
-    async (args) => {
-      const { timeoutMs } = args as { timeoutMs: number };
+    async (args): Promise<ToolResult> => {
+      const { timeoutMs, instanceId } = args as { timeoutMs: number; instanceId?: string };
       try {
+        const id = resolveInstanceId(instanceId);
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
-          if (isCrashDetected()) return jsonResult({ crashed: true });
+          if (isCrashDetected(id)) return jsonResult({ crashed: true });
           await new Promise((r) => setTimeout(r, 100));
         }
         return jsonResult({ crashed: false, timedOut: true });

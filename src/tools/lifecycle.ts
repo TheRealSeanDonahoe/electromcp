@@ -1,7 +1,16 @@
 import { z } from 'zod';
-import { getConnection, getConnectionLive, connect, disconnect, stopApp } from '../connection.js';
+import {
+  getConnectionLive,
+  connect,
+  disconnect,
+  stopApp,
+  getInstanceSettings,
+  getInstancePreset,
+} from '../connection.js';
 import { jsonResult, errorResult } from './_format.js';
+import { resolveInstanceId, INSTANCE_ID_DESCRIPTION } from './_middleware.js';
 import type { Telemetry } from '../telemetry.js';
+import type { PresetName, PresetSettings } from '../presets.js';
 
 type Server = {
   tool: (name: string, description: string, schema: unknown, handler: (args: unknown) => Promise<unknown>) => void;
@@ -18,6 +27,9 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
       '  3) Electron Forge auto-detect (out/<name>-<platform>-<arch>/...)',
       '  4) electron-builder auto-detect (dist/{mac,mac-arm64,win-unpacked,linux-unpacked}/...)',
       '  5) Raw dev fallback — node_modules/.bin/electron + [package.json#main]',
+      '',
+      'Multi-instance: pass instanceId to launch a second/third app in parallel.',
+      'Each instanceId tracks its own connection, console logs, and active window.',
     ].join('\n'),
     {
       executablePath: z.string().optional(),
@@ -27,6 +39,27 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
       args: z.array(z.string()).optional(),
       debugPort: z.number().optional(),
       harPath: z.string().optional(),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
+      // T1.9 — config presets
+      preset: z
+        .enum(['strict', 'balanced', 'permissive', 'dev'])
+        .optional()
+        .describe(
+          'Settings bundle. strict=production-CI (no stubs, audit on, no main eval). '
+          + 'balanced=test defaults (auto stubs, audit on). '
+          + 'permissive=trusted-dev (auto stubs, audit off, main eval on, vision fallback on). '
+          + 'dev=permissive + verbose. Default: balanced.',
+        ),
+      stubMode: z.enum(['auto', 'off', 'on']).optional()
+        .describe('Override the preset stubMode setting.'),
+      auditLog: z.boolean().optional()
+        .describe('Override the preset auditLog setting.'),
+      allowMainEval: z.boolean().optional()
+        .describe('Override the preset allowMainEval setting.'),
+      verbose: z.boolean().optional()
+        .describe('Override the preset verbose setting.'),
+      visionFallback: z.boolean().optional()
+        .describe('Override the preset visionFallback setting.'),
     },
     async (args) => {
       const {
@@ -37,6 +70,13 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
         args: appArgs,
         debugPort,
         harPath,
+        instanceId,
+        preset,
+        stubMode,
+        auditLog,
+        allowMainEval,
+        verbose,
+        visionFallback,
       } = args as {
         executablePath?: string;
         appBinaryPath?: string;
@@ -45,8 +85,24 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
         args?: string[];
         debugPort?: number;
         harPath?: string;
+        instanceId?: string;
+        preset?: PresetName;
+        stubMode?: PresetSettings['stubMode'];
+        auditLog?: boolean;
+        allowMainEval?: boolean;
+        verbose?: boolean;
+        visionFallback?: boolean;
       };
       try {
+        const id = resolveInstanceId(instanceId);
+        // Build the explicit-overrides bag — only include keys the caller passed.
+        const overrides: Partial<PresetSettings> = {};
+        if (stubMode !== undefined) overrides.stubMode = stubMode;
+        if (auditLog !== undefined) overrides.auditLog = auditLog;
+        if (allowMainEval !== undefined) overrides.allowMainEval = allowMainEval;
+        if (verbose !== undefined) overrides.verbose = verbose;
+        if (visionFallback !== undefined) overrides.visionFallback = visionFallback;
+
         const conn = await connect({
           mode: 'launch',
           executablePath,
@@ -56,9 +112,18 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
           args: appArgs,
           port: debugPort,
           harPath,
-        });
+          preset,
+          settings: Object.keys(overrides).length > 0 ? overrides : undefined,
+        }, id);
         const pages = conn.electronApp ? await conn.electronApp.windows() : [conn.page];
-        return jsonResult({ connected: true, mode: 'launch', windows: pages.length });
+        return jsonResult({
+          connected: true,
+          mode: 'launch',
+          windows: pages.length,
+          instanceId: id,
+          preset: getInstancePreset(id),
+          settings: getInstanceSettings(id),
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -71,12 +136,14 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
     {
       port: z.number().optional().default(9222),
       url: z.string().optional(),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },
     async (args) => {
-      const { port, url } = args as { port: number; url?: string };
+      const { port, url, instanceId } = args as { port: number; url?: string; instanceId?: string };
       try {
-        await connect({ mode: 'attach', port, url });
-        return jsonResult({ connected: true, mode: 'attach', port });
+        const id = resolveInstanceId(instanceId);
+        await connect({ mode: 'attach', port, url }, id);
+        return jsonResult({ connected: true, mode: 'attach', port, instanceId: id });
       } catch (err) {
         return errorResult(err);
       }
@@ -86,11 +153,15 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
   server.tool(
     'app_disconnect',
     'Disconnect from the current Electron app without stopping it.',
-    {},
-    async (_args) => {
+    {
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
+    },
+    async (args) => {
+      const { instanceId } = args as { instanceId?: string };
       try {
-        await disconnect();
-        return jsonResult({ disconnected: true });
+        const id = resolveInstanceId(instanceId);
+        await disconnect(id);
+        return jsonResult({ disconnected: true, instanceId: id });
       } catch (err) {
         return errorResult(err);
       }
@@ -102,12 +173,14 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
     'Stop the Electron app and disconnect.',
     {
       timeoutMs: z.number().optional().default(5000),
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },
     async (args) => {
-      const { timeoutMs } = args as { timeoutMs: number };
+      const { timeoutMs, instanceId } = args as { timeoutMs: number; instanceId?: string };
       try {
-        await stopApp(timeoutMs);
-        return jsonResult({ stopped: true });
+        const id = resolveInstanceId(instanceId);
+        await stopApp(timeoutMs, id);
+        return jsonResult({ stopped: true, instanceId: id });
       } catch (err) {
         return errorResult(err);
       }
@@ -117,16 +190,20 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
   server.tool(
     'app_health',
     'Check connection health and current page state. Triggers reconnect if the page is dead.',
-    {},
-    async (_args) => {
+    {
+      instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
+    },
+    async (args) => {
+      const { instanceId } = args as { instanceId?: string };
       try {
-        const conn = await getConnectionLive();
+        const id = resolveInstanceId(instanceId);
+        const conn = await getConnectionLive(id);
         const info = await conn.page.evaluate(() => ({
           title: document.title,
           url: location.href,
           readyState: document.readyState,
         }));
-        return jsonResult({ ...info, connected: true, mode: conn.mode });
+        return jsonResult({ ...info, connected: true, mode: conn.mode, instanceId: id });
       } catch (err) {
         return errorResult(err);
       }

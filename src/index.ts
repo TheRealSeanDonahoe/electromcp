@@ -12,6 +12,12 @@ import { registerTestTools } from './tools/tests.js';
 import { registerWindowTools } from './tools/windows.js';
 import { registerElectronTools } from './tools/electron.js';
 import { registerBatchTools } from './tools/batch.js';
+import { registerNetworkTools } from './tools/network.js';
+import { registerCodegenTools } from './tools/codegen.js';
+import { registerEnvironmentTools } from './tools/environment.js';
+import { registerUpdateTools } from './tools/update.js';
+import { registerPerfTools } from './tools/perf.js';
+import { registerDeeplinkTools } from './tools/deeplink.js';
 
 const INSTRUCTIONS = `
 electron-playwright-mcp — tool selection guide
@@ -66,6 +72,12 @@ async function main(): Promise<void> {
   registerWindowTools(s, telemetry);
   registerElectronTools(s, telemetry);
   registerBatchTools(s, telemetry);
+  registerNetworkTools(s, telemetry);
+  registerCodegenTools(s, telemetry);
+  registerEnvironmentTools(s, telemetry);
+  registerUpdateTools(s, telemetry);
+  registerPerfTools(s, telemetry);
+  registerDeeplinkTools(s, telemetry);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

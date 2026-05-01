@@ -5,6 +5,12 @@ import { resolveExecutablePath, LaunchResolutionError } from './launch-resolver.
 import { wrapForLinuxCI } from './linux-ci.js';
 import { checkAndMaybeInstallAppArmor } from './apparmor.js';
 import type { AppConnection, WindowInfo, ConsoleEntry } from './types.js';
+import {
+  resolvePresetSettings,
+  DEFAULT_PRESET,
+  type PresetName,
+  type PresetSettings,
+} from './presets.js';
 // chrome-remote-interface ships no bundled types; import dynamically to avoid TS7016
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import CDP from 'chrome-remote-interface';
@@ -23,33 +29,118 @@ export interface ConnectOptions {
   appBinaryPath?: string;
   /** Entry point JS file when launching via bundled `node_modules/.bin/electron`. */
   appEntryPoint?: string;
+  /**
+   * T1.9 — preset bundle for settings (stubMode / auditLog / allowMainEval / verbose).
+   * Defaults to 'balanced' when omitted. Explicit `settings` overrides win.
+   */
+  preset?: PresetName;
+  /** Explicit overrides on top of the preset (merged in, explicit wins). */
+  settings?: Partial<PresetSettings>;
 }
 
-// Module state
-let _connection: AppConnection | null = null;
-let _connectOptions: ConnectOptions | null = null;
-let _consoleLogs: ConsoleEntry[] = [];
-let _crashDetected = false;
-let _harRecording = false;
-let _videoRecording = false;
-let _reconnectPromise: Promise<AppConnection> | null = null;
+// ---------------------------------------------------------------------------
+// MULTI-INSTANCE REGISTRY (T1.4)
+// ---------------------------------------------------------------------------
+// One Electron process = one InstanceState. Multiple instances are tracked in
+// the `_instances` Map keyed by instanceId. Default instance is 'default' so
+// every existing single-instance call site keeps working.
+//
+// Per-instance state includes auto-window-switch tracking (T1.2): the index of
+// the BrowserWindow this instance is currently focused on. Window registries
+// are PER-INSTANCE — a click in instance A never moves instance B's window.
+//
+// PATTERN FOR W3 AGENTS adding new tools:
+//   1. Schema: add `instanceId: z.string().optional()` to your zod schema.
+//   2. Handler: pass `instanceId` to `getConnectionLive(instanceId)` etc.
+//   3. If your tool drives UI / page interaction, wrap with the
+//      `withInstance(instanceId, { autoWindowSwitch: true })` middleware
+//      from `tools/_middleware.ts` so window focus is reconciled before work.
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_INSTANCE_ID = 'default';
+
+interface InstanceState {
+  connection: AppConnection | null;
+  connectOptions: ConnectOptions | null;
+  consoleLogs: ConsoleEntry[];
+  crashDetected: boolean;
+  harRecording: boolean;
+  videoRecording: boolean;
+  reconnectPromise: Promise<AppConnection> | null;
+  /** Index of the active BrowserWindow — used by T1.2 auto-window-switch. */
+  activeWindowIndex: number;
+  /** T1.9 — resolved preset settings for this instance. */
+  settings: PresetSettings;
+  /** The preset name that was applied (for diagnostics / surface area). */
+  presetName: PresetName;
+  /**
+   * T6.1 — startup-time capture. `launchStartedAt` is recorded immediately
+   * before `electron.launch()` returns control to user code; `readyAt` is the
+   * wall-clock millisecond timestamp at which the main process reports
+   * `app.isReady() === true`. `startupMs = readyAt - launchStartedAt`.
+   *
+   * Per-instance (T1.4): launching N instances tracks N independent timings.
+   * In CDP-attach mode the main process is already past `app.ready` so both
+   * stay null and the snapshot returns `startupMs: null`.
+   */
+  launchStartedAt: number | null;
+  readyAt: number | null;
+}
+
+const _instances: Map<string, InstanceState> = new Map();
 
 const MAX_CONSOLE_ENTRIES = 1000;
+
+function freshState(): InstanceState {
+  return {
+    connection: null,
+    connectOptions: null,
+    consoleLogs: [],
+    crashDetected: false,
+    harRecording: false,
+    videoRecording: false,
+    reconnectPromise: null,
+    activeWindowIndex: 0,
+    settings: resolvePresetSettings(DEFAULT_PRESET),
+    presetName: DEFAULT_PRESET,
+    launchStartedAt: null,
+    readyAt: null,
+  };
+}
+
+function getOrCreateState(instanceId: string = DEFAULT_INSTANCE_ID): InstanceState {
+  let s = _instances.get(instanceId);
+  if (!s) {
+    s = freshState();
+    _instances.set(instanceId, s);
+  }
+  return s;
+}
+
+/** List every instanceId that currently has state (connected or not). */
+export function listInstances(): string[] {
+  return Array.from(_instances.keys());
+}
+
+/** Whether the named instance currently holds an active connection. */
+export function hasInstance(instanceId: string = DEFAULT_INSTANCE_ID): boolean {
+  return !!_instances.get(instanceId)?.connection;
+}
 
 export function safeString(str: unknown): string {
   return JSON.stringify(String(str));
 }
 
-function pushConsoleEntry(entry: ConsoleEntry): void {
-  _consoleLogs.push(entry);
-  if (_consoleLogs.length > MAX_CONSOLE_ENTRIES) {
-    _consoleLogs.shift();
+function pushConsoleEntry(state: InstanceState, entry: ConsoleEntry): void {
+  state.consoleLogs.push(entry);
+  if (state.consoleLogs.length > MAX_CONSOLE_ENTRIES) {
+    state.consoleLogs.shift();
   }
 }
 
-function wirePageListeners(page: Page): void {
+function wirePageListeners(state: InstanceState, page: Page): void {
   page.on('console', (msg) => {
-    pushConsoleEntry({
+    pushConsoleEntry(state, {
       type: msg.type(),
       text: msg.text(),
       timestamp: Date.now(),
@@ -57,11 +148,14 @@ function wirePageListeners(page: Page): void {
     });
   });
   page.on('crash', () => {
-    _crashDetected = true;
+    state.crashDetected = true;
   });
 }
 
-async function connectWithBackoff(options: ConnectOptions): Promise<AppConnection> {
+async function connectWithBackoff(
+  state: InstanceState,
+  options: ConnectOptions,
+): Promise<AppConnection> {
   const maxAttempts = 5;
   const baseDelay = 500;
   const maxDelay = 30_000;
@@ -69,7 +163,7 @@ async function connectWithBackoff(options: ConnectOptions): Promise<AppConnectio
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
-      return await doConnect(options);
+      return await doConnect(state, options);
     } catch (err) {
       lastError = err;
       if (attempt < maxAttempts - 1) {
@@ -86,7 +180,7 @@ async function connectWithBackoff(options: ConnectOptions): Promise<AppConnectio
   );
 }
 
-async function doConnect(options: ConnectOptions): Promise<AppConnection> {
+async function doConnect(state: InstanceState, options: ConnectOptions): Promise<AppConnection> {
   if (options.mode === 'launch') {
     let executablePath = options.executablePath;
     let resolvedArgs: string[] = [];
@@ -121,20 +215,18 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
       `--remote-debugging-port=${options.port ?? 0}`,
     ];
 
-    // Linux CI: when no DISPLAY/WAYLAND_DISPLAY, wrap the launch under
-    // `xvfb-run` so the Electron process gets a virtual framebuffer.
-    // No-op on macOS, Windows, or Linux with a display already present.
     let spawnCmd = executablePath as string;
     let spawnArgs = baseArgs;
     if (process.platform === 'linux') {
-      // Surface AppArmor restrictions (Ubuntu 24.04+) before launch so the
-      // user gets a structured warning rather than a cryptic crash. Cheap
-      // (two file reads) and runs in parallel with the rest of doConnect.
       await checkAndMaybeInstallAppArmor().catch(() => undefined);
       const wrapped = wrapForLinuxCI({ cmd: spawnCmd, args: spawnArgs });
       spawnCmd = wrapped.cmd;
       spawnArgs = wrapped.args;
     }
+
+    // T6.1 — capture wall-clock immediately before spawn so startupMs reflects
+    // total cold-start time (process spawn + V8 init + main entry + ready).
+    state.launchStartedAt = Date.now();
 
     const electronApp: ElectronApplication = await electron.launch({
       executablePath: spawnCmd,
@@ -143,8 +235,26 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
       ...(options.videoDir && { recordVideo: { dir: options.videoDir } }),
     });
 
-    _harRecording = !!options.harPath;
-    _videoRecording = !!options.videoDir;
+    state.harRecording = !!options.harPath;
+    state.videoRecording = !!options.videoDir;
+
+    // T6.1 — capture readyAt by asking the main process for its ready state.
+    // Playwright's electron.launch() resolves after the app object is reachable;
+    // we await app.whenReady() inside the main process to get a stable readyAt
+    // even if the host's wall-clock drifted a few ms post-launch.
+    try {
+      const readyAt = await electronApp.evaluate(async ({ app }) => {
+        if (!app.isReady()) {
+          await app.whenReady();
+        }
+        return Date.now();
+      });
+      state.readyAt = typeof readyAt === 'number' ? readyAt : Date.now();
+    } catch {
+      // If main eval fails (rare, e.g. evaluate channel raced), fall back to
+      // wall-clock now — slightly less accurate but never poisons the snapshot.
+      state.readyAt = Date.now();
+    }
 
     let page: Page;
     try {
@@ -153,7 +263,7 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
       await electronApp.close().catch(() => {});
       throw err;
     }
-    wirePageListeners(page);
+    wirePageListeners(state, page);
 
     return {
       mode: 'playwright-launch',
@@ -173,7 +283,7 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
     if (!page) {
       throw new Error('No pages found in CDP target');
     }
-    wirePageListeners(page);
+    wirePageListeners(state, page);
 
     return {
       mode: 'cdp-attach',
@@ -186,8 +296,6 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
     const client = await CDP({ port });
     await client.Page.enable();
 
-    // chrome-remote-interface doesn't give us a Playwright Page directly;
-    // connect via chromium using the wsDebuggerUrl from the CRI target list
     const targets: Array<{ webSocketDebuggerUrl?: string; type: string }> = await CDP.List({ port });
     const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
     if (!pageTarget?.webSocketDebuggerUrl) {
@@ -202,7 +310,7 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
       await client.close();
       throw new ClassifiedError('connection', 'No page available after CDP fallback connection', primaryError);
     }
-    wirePageListeners(page);
+    wirePageListeners(state, page);
     await client.close();
 
     return {
@@ -214,52 +322,109 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
   }
 }
 
-export async function connect(options: ConnectOptions): Promise<AppConnection> {
-  if (_connection) {
-    await disconnect();
+export async function connect(
+  options: ConnectOptions,
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<AppConnection> {
+  const state = getOrCreateState(instanceId);
+  if (state.connection) {
+    await disconnect(instanceId);
   }
-  const conn = await connectWithBackoff(options);
-  _connection = conn;
-  _connectOptions = options;
+  const conn = await connectWithBackoff(state, options);
+  state.connection = conn;
+  state.connectOptions = options;
+  state.activeWindowIndex = 0;
+  // T1.9 — resolve preset → settings, with explicit overrides winning.
+  state.presetName = options.preset ?? DEFAULT_PRESET;
+  state.settings = resolvePresetSettings(options.preset, options.settings);
   return conn;
 }
 
-export function getConnection(): AppConnection {
-  if (!_connection) {
-    throw new ClassifiedError('not_connected', 'No active connection. Call connect() first.');
-  }
-  return _connection;
+/**
+ * T1.9 — Read the resolved preset settings for an instance. Returns a frozen
+ * copy of the default 'balanced' preset if the instance has no state yet.
+ *
+ * Later waves (W4 T3.x stubMode wiring, W5 T3.5) consume this to decide
+ * whether to install native-shell stubs, audit logs, etc.
+ */
+export function getInstanceSettings(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): PresetSettings {
+  const state = _instances.get(instanceId);
+  return state?.settings ?? resolvePresetSettings(DEFAULT_PRESET);
 }
 
-export async function getConnectionLive(): Promise<AppConnection> {
-  if (!_connection) {
-    throw new ClassifiedError('not_connected', 'No active connection. Call connect() first.');
+/** T1.9 — Read the preset name applied to this instance. */
+export function getInstancePreset(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): PresetName {
+  return _instances.get(instanceId)?.presetName ?? DEFAULT_PRESET;
+}
+
+/**
+ * T6.1 — Per-instance startup timing. Returns null fields in attach mode (no
+ * launch observed) or before first connect. Used by `getPerfSnapshot()` to
+ * compute `startupMs = readyAt - launchStartedAt`.
+ */
+export function getStartupTiming(instanceId: string = DEFAULT_INSTANCE_ID): {
+  launchStartedAt: number | null;
+  readyAt: number | null;
+  startupMs: number | null;
+} {
+  const state = _instances.get(instanceId);
+  const launchStartedAt = state?.launchStartedAt ?? null;
+  const readyAt = state?.readyAt ?? null;
+  const startupMs =
+    launchStartedAt !== null && readyAt !== null ? readyAt - launchStartedAt : null;
+  return { launchStartedAt, readyAt, startupMs };
+}
+
+export function getConnection(instanceId: string = DEFAULT_INSTANCE_ID): AppConnection {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) {
+    throw new ClassifiedError(
+      'not_connected',
+      `No active connection for instance ${JSON.stringify(instanceId)}. Call connect() first.`,
+    );
+  }
+  return state.connection;
+}
+
+export async function getConnectionLive(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<AppConnection> {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) {
+    throw new ClassifiedError(
+      'not_connected',
+      `No active connection for instance ${JSON.stringify(instanceId)}. Call connect() first.`,
+    );
   }
 
   try {
-    await withRetry(() => _connection!.page.evaluate(() => 1), 3, 200);
+    await withRetry(() => state.connection!.page.evaluate(() => 1), 3, 200);
   } catch {
-    // Page is dead — gate concurrent callers on a single reconnect promise
-    if (!_connectOptions) {
+    if (!state.connectOptions) {
       throw new ClassifiedError('not_connected', 'Connection is dead and no reconnect options available.');
     }
-    if (!_reconnectPromise) {
-      const opts = _connectOptions;
-      _reconnectPromise = connectWithBackoff(opts).then(
-        (conn) => { _connection = conn; _reconnectPromise = null; return conn; },
-        (err) => { _connection = null; _reconnectPromise = null; throw err; },
+    if (!state.reconnectPromise) {
+      const opts = state.connectOptions;
+      state.reconnectPromise = connectWithBackoff(state, opts).then(
+        (conn) => { state.connection = conn; state.reconnectPromise = null; return conn; },
+        (err) => { state.connection = null; state.reconnectPromise = null; throw err; },
       );
     }
-    await _reconnectPromise;
+    await state.reconnectPromise;
   }
 
-  return _connection!;
+  return state.connection!;
 }
 
-export async function disconnect(): Promise<void> {
-  if (!_connection) return;
-  const conn = _connection;
-  _connection = null;
+export async function disconnect(instanceId: string = DEFAULT_INSTANCE_ID): Promise<void> {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) return;
+  const conn = state.connection;
+  state.connection = null;
 
   try {
     if (conn.mode === 'playwright-launch' && conn.electronApp) {
@@ -269,12 +434,25 @@ export async function disconnect(): Promise<void> {
       await client.close();
     }
   } catch (err) {
-    appendMainLog(`disconnect error: ${err instanceof Error ? err.message : String(err)}`);
+    appendMainLog(
+      `disconnect error: ${err instanceof Error ? err.message : String(err)}`,
+      instanceId,
+    );
   }
 }
 
-export async function stopApp(timeoutMs = 5000): Promise<void> {
-  const conn = getConnection();
+export async function stopApp(
+  timeoutMs = 5000,
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<void> {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) {
+    throw new ClassifiedError(
+      'not_connected',
+      `No active connection for instance ${JSON.stringify(instanceId)}. Call connect() first.`,
+    );
+  }
+  const conn = state.connection;
 
   const closeAttempt = (async () => {
     if (conn.mode === 'playwright-launch' && conn.electronApp) {
@@ -291,7 +469,6 @@ export async function stopApp(timeoutMs = 5000): Promise<void> {
   try {
     await Promise.race([closeAttempt, timeout]);
   } catch {
-    // Last resort: app.quit() via main process evaluate
     try {
       await conn.page.evaluate(() => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -302,20 +479,23 @@ export async function stopApp(timeoutMs = 5000): Promise<void> {
     }
   }
 
-  _connection = null;
+  state.connection = null;
 }
 
-export async function listWindows(): Promise<WindowInfo[]> {
-  const conn = await getConnectionLive();
-
-  let pages: Page[];
-
+/** Enumerate every Page across this instance's Electron app or CDP context. */
+function pagesForConnection(conn: AppConnection): Page[] {
   if (conn.mode === 'playwright-launch' && conn.electronApp) {
-    pages = conn.electronApp.windows();
-  } else {
-    const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
-    pages = browser.contexts().flatMap((ctx) => ctx.pages());
+    return conn.electronApp.windows();
   }
+  const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
+  return browser.contexts().flatMap((ctx) => ctx.pages());
+}
+
+export async function listWindows(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<WindowInfo[]> {
+  const conn = await getConnectionLive(instanceId);
+  const pages = pagesForConnection(conn);
 
   return Promise.all(
     pages.map(async (page, index) => {
@@ -331,17 +511,13 @@ export async function listWindows(): Promise<WindowInfo[]> {
   );
 }
 
-export async function switchWindow(titleOrIndex: string | number): Promise<Page> {
-  const conn = await getConnectionLive();
-
-  // Fetch pages once — avoids TOCTOU between window enumeration and index lookup
-  let pages: Page[];
-  if (conn.mode === 'playwright-launch' && conn.electronApp) {
-    pages = conn.electronApp.windows();
-  } else {
-    const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
-    pages = browser.contexts().flatMap((ctx) => ctx.pages());
-  }
+export async function switchWindow(
+  titleOrIndex: string | number,
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<Page> {
+  const state = _instances.get(instanceId);
+  const conn = await getConnectionLive(instanceId);
+  const pages = pagesForConnection(conn);
 
   const windowInfos = await Promise.all(
     pages.map(async (page, index) => ({
@@ -373,19 +549,74 @@ export async function switchWindow(titleOrIndex: string | number): Promise<Page>
   }
 
   await page.bringToFront();
-  _connection!.page = page;
+  if (state) {
+    state.connection!.page = page;
+    state.activeWindowIndex = target.index;
+  }
   return page;
 }
 
-export function getConsoleLogs(processType?: 'renderer' | 'main', limit = 100): ConsoleEntry[] {
+/**
+ * Auto-window-switch (T1.2): mirror WDIO's ensureActiveWindowFocus.
+ *
+ * Called by the middleware before each non-window tool. If the currently
+ * focused page is no longer the most-recently-focused window in this
+ * instance, silently switch to whichever window is now focused — but ONLY
+ * within this instance. Other instances' windows are never inspected.
+ */
+export async function ensureActiveWindowFocus(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<void> {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) return; // not connected — nothing to reconcile
+
+  const conn = state.connection;
+  const pages = pagesForConnection(conn);
+  if (pages.length <= 1) return; // single window, nothing to switch
+
+  const currentIdx = pages.indexOf(conn.page);
+  let focusedIdx = -1;
+  for (let i = 0; i < pages.length; i++) {
+    try {
+      const focused = await pages[i].evaluate(() => document.hasFocus()).catch(() => false);
+      if (focused) {
+        focusedIdx = i;
+        break;
+      }
+    } catch {
+      // ignore — page may be navigating
+    }
+  }
+
+  if (focusedIdx === -1 || focusedIdx === currentIdx) return;
+
+  const target = pages[focusedIdx];
+  if (!target) return;
+
+  conn.page = target;
+  state.activeWindowIndex = focusedIdx;
+}
+
+export function getActiveWindowIndex(instanceId: string = DEFAULT_INSTANCE_ID): number {
+  return _instances.get(instanceId)?.activeWindowIndex ?? 0;
+}
+
+export function getConsoleLogs(
+  processType?: 'renderer' | 'main',
+  limit = 100,
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): ConsoleEntry[] {
+  const state = _instances.get(instanceId);
+  if (!state) return [];
   const filtered = processType
-    ? _consoleLogs.filter((e) => e.process === processType)
-    : _consoleLogs;
+    ? state.consoleLogs.filter((e) => e.process === processType)
+    : state.consoleLogs;
   return filtered.slice(-limit);
 }
 
-export function appendMainLog(text: string): void {
-  pushConsoleEntry({
+export function appendMainLog(text: string, instanceId: string = DEFAULT_INSTANCE_ID): void {
+  const state = getOrCreateState(instanceId);
+  pushConsoleEntry(state, {
     type: 'log',
     text,
     timestamp: Date.now(),
@@ -393,21 +624,31 @@ export function appendMainLog(text: string): void {
   });
 }
 
-export function getHarStatus(): boolean {
-  return _harRecording;
+export function getHarStatus(instanceId: string = DEFAULT_INSTANCE_ID): boolean {
+  return _instances.get(instanceId)?.harRecording ?? false;
 }
 
-export function setHarRecording(v: boolean): void {
-  _harRecording = v;
+export function setHarRecording(v: boolean, instanceId: string = DEFAULT_INSTANCE_ID): void {
+  const state = getOrCreateState(instanceId);
+  state.harRecording = v;
 }
 
-export function getVideoStatus(): boolean {
-  return _videoRecording;
+export function getVideoStatus(instanceId: string = DEFAULT_INSTANCE_ID): boolean {
+  return _instances.get(instanceId)?.videoRecording ?? false;
 }
 
-export async function stopVideo(): Promise<string | null> {
-  const conn = getConnection();
-  if (!_videoRecording) {
+export async function stopVideo(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): Promise<string | null> {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) {
+    throw new ClassifiedError(
+      'not_connected',
+      `No active connection for instance ${JSON.stringify(instanceId)}.`,
+    );
+  }
+  const conn = state.connection;
+  if (!state.videoRecording) {
     throw new ClassifiedError('invalid_input', 'No video recording is active. Use app_record_video to start one.');
   }
   if (conn.mode !== 'playwright-launch' || !conn.electronApp) {
@@ -416,35 +657,44 @@ export async function stopVideo(): Promise<string | null> {
   const video = conn.page.video();
   const videoPath = video ? await video.path() : null;
   await conn.electronApp.context().close();
-  _connection = null;
-  _videoRecording = false;
+  state.connection = null;
+  state.videoRecording = false;
   return videoPath;
 }
 
-export function isCrashDetected(): boolean {
-  return _crashDetected;
+export function isCrashDetected(instanceId: string = DEFAULT_INSTANCE_ID): boolean {
+  return _instances.get(instanceId)?.crashDetected ?? false;
 }
 
-export function resetCrash(): void {
-  _crashDetected = false;
+export function resetCrash(instanceId: string = DEFAULT_INSTANCE_ID): void {
+  const state = _instances.get(instanceId);
+  if (state) state.crashDetected = false;
 }
 
-export function getConnectOptions(): ConnectOptions | null {
-  return _connectOptions;
+export function getConnectOptions(
+  instanceId: string = DEFAULT_INSTANCE_ID,
+): ConnectOptions | null {
+  return _instances.get(instanceId)?.connectOptions ?? null;
 }
 
-export async function stopHar(): Promise<string | null> {
-  const conn = getConnection();
-  if (!_harRecording) {
+export async function stopHar(instanceId: string = DEFAULT_INSTANCE_ID): Promise<string | null> {
+  const state = _instances.get(instanceId);
+  if (!state?.connection) {
+    throw new ClassifiedError(
+      'not_connected',
+      `No active connection for instance ${JSON.stringify(instanceId)}.`,
+    );
+  }
+  const conn = state.connection;
+  if (!state.harRecording) {
     throw new ClassifiedError('invalid_input', 'No HAR recording is active. Use app_record_har to start one.');
   }
   if (conn.mode !== 'playwright-launch' || !conn.electronApp) {
     throw new ClassifiedError('invalid_input', 'HAR stop requires launch mode — CDP attach mode does not support HAR recording.');
   }
-  const harPath = _connectOptions?.harPath ?? null;
-  // Closing the context flushes the HAR file per Playwright spec.
+  const harPath = state.connectOptions?.harPath ?? null;
   await conn.electronApp.context().close();
-  _connection = null;
-  _harRecording = false;
+  state.connection = null;
+  state.harRecording = false;
   return harPath;
 }

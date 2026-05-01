@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Click By Text Fixture</title>
+</head>
+<body>
+  <h1 id="heading">Click By Text Test</h1>
+
+  <!-- Buttons for exact + partial text matching -->
+  <button id="save-btn">Save</button>
+  <button id="save-and-close-btn">Save and Close</button>
+  <button id="cancel-btn">Cancel</button>
+
+  <!-- A link element so we can test role discrimination -->
+  <a id="save-link" href="#" role="link">Save</a>
+
+  <!-- Two buttons that share the same text — ambiguous on purpose -->
+  <button id="dup-1">Submit</button>
+  <button id="dup-2">Submit</button>
+
+  <!-- Output target -->
+  <p id="output">none</p>
+
+  <script>
+    function bind(id, label) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', (e) => {
+        if (el.tagName === 'A') e.preventDefault();
+        document.getElementById('output').textContent = label;
+      });
+    }
+    bind('save-btn', 'save-button');
+    bind('save-and-close-btn', 'save-and-close-button');
+    bind('cancel-btn', 'cancel-button');
+    bind('save-link', 'save-link');
+    bind('dup-1', 'dup-1');
+    bind('dup-2', 'dup-2');
+  </script>
+</body>
+</html>
