@@ -1,0 +1,101 @@
+import { z } from 'zod';
+import { getConnection } from '../connection.js';
+import { jsonResult, errorResult, imageResult } from './_format.js';
+import type { Telemetry } from '../telemetry.js';
+
+type Server = {
+  tool: (name: string, description: string, schema: unknown, handler: (args: unknown) => Promise<unknown>) => void;
+};
+
+async function getPage(windowIndex?: number) {
+  const conn = getConnection();
+  if (windowIndex !== undefined && conn.electronApp) {
+    const windows = await conn.electronApp.windows();
+    return windows[windowIndex] ?? conn.page;
+  }
+  return conn.page;
+}
+
+export function registerVisualTools(server: Server, _telemetry: Telemetry): void {
+  server.tool(
+    'ui_screenshot',
+    'Take a screenshot of the current window.',
+    {
+      windowIndex: z.number().optional(),
+      fullPage: z.boolean().optional().default(false),
+    },
+    async (args) => {
+      const { windowIndex, fullPage } = args as { windowIndex?: number; fullPage: boolean };
+      try {
+        const page = await getPage(windowIndex);
+        const buffer = await page.screenshot({ fullPage, type: 'png' });
+        return imageResult(buffer.toString('base64'));
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'ui_accessibility_snapshot',
+    'Cheaper than screenshot — use this first to understand page structure. Returns the accessibility tree.',
+    {
+      windowIndex: z.number().optional(),
+    },
+    async (args) => {
+      const { windowIndex } = args as { windowIndex?: number };
+      try {
+        const page = await getPage(windowIndex);
+        const snapshot = await page.ariaSnapshot();
+        return jsonResult({ snapshot });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'ui_get_dom',
+    'Get HTML content of the page or a specific element.',
+    {
+      selector: z.string().optional(),
+    },
+    async (args) => {
+      const { selector } = args as { selector?: string };
+      try {
+        const conn = getConnection();
+        const html = selector
+          ? await conn.page.locator(selector).innerHTML()
+          : await conn.page.content();
+        return jsonResult({ html });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'ui_observe',
+    'Use when visual inspection is needed — returns screenshot for AI analysis.',
+    {
+      question: z.string(),
+      windowIndex: z.number().optional(),
+    },
+    async (args) => {
+      const { question, windowIndex } = args as { question: string; windowIndex?: number };
+      try {
+        const page = await getPage(windowIndex);
+        const buffer = await page.screenshot({ type: 'png' });
+        const base64 = buffer.toString('base64');
+        return {
+          content: [
+            { type: 'image' as const, data: base64, mimeType: 'image/png' },
+            { type: 'text' as const, text: `Observe: ${question}` },
+          ],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+}

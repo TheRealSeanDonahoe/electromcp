@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Research: Playwright Electron MCP</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.5.1/github-markdown-dark.min.css">
+<style>
+  body { background: #0d1117; margin: 0; padding: 32px; box-sizing: border-box; }
+  .markdown-body { max-width: 960px; margin: 0 auto; font-size: 15px; }
+  .markdown-body table { display: table; width: 100%; border-collapse: collapse; }
+  .markdown-body td, .markdown-body th { padding: 6px 13px; border: 1px solid #30363d; }
+  .markdown-body tr:nth-child(even) { background: #161b22; }
+  .markdown-body code { background: #161b22; padding: 2px 6px; border-radius: 4px; font-size: 85%; }
+  .markdown-body pre { background: #161b22; padding: 16px; border-radius: 6px; overflow: auto; }
+  .markdown-body pre code { background: none; padding: 0; }
+  h1 { color: #f0f6fc; border-bottom: 1px solid #30363d; padding-bottom: 8px; }
+  h2 { color: #e6edf3; border-bottom: 1px solid #21262d; padding-bottom: 6px; margin-top: 32px; }
+  h3 { color: #cdd9e5; margin-top: 24px; }
+  p, li { color: #adbac7; line-height: 1.6; }
+  strong { color: #e6edf3; }
+  a { color: #4493f8; }
+  .gap-badge { display: inline-block; background: #da3633; color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 12px; margin-left: 8px; vertical-align: middle; }
+  .green { color: #3fb950; }
+  .red { color: #f85149; }
+</style>
+</head>
+<body class="markdown-body">
+
+<h1>Research: Playwright Electron MCP</h1>
+
+<h2>1. Market Landscape</h2>
+<p>The official <code>@playwright/mcp</code> (31,850 stars, Microsoft) deliberately excludes Electron — a feature request PR (#1291) was submitted and <strong>closed without merging (Dec 30, 2025)</strong>. This is a deliberate decision, not an oversight. It creates a clear, endorsed gap for a community project.</p>
+<p>All existing Electron MCPs have 0–12 stars. None fully combine: complete tool coverage + tests + npm publishing + multi-session + solid reliability.</p>
+
+<h2>2. Top Repos Ranked</h2>
+<table>
+<thead><tr><th>Repo</th><th>Stars</th><th>npm</th><th>Tools</th><th>Tests</th><th>Active</th></tr></thead>
+<tbody>
+<tr><td><code>microsoft/playwright-mcp</code></td><td>31,850</td><td><code>@playwright/mcp</code></td><td>~45 browser <span class="red">NO Electron</span></td><td class="green">Yes</td><td>Daily</td></tr>
+<tr><td><code>mesomya/electron-driver</code></td><td>2</td><td><code>electron-driver</code></td><td><strong>38 Electron</strong></td><td class="red">No</td><td>Apr 2026</td></tr>
+<tr><td><code>robertn702/playwright-mcp-electron</code></td><td>12</td><td><code>@robertn702/playwright-mcp-electron</code></td><td>46 browser + 5 Electron</td><td class="green">Yes</td><td>Apr 2026</td></tr>
+<tr><td><code>frozename/electron-mcp</code></td><td>1</td><td>None</td><td>~15 multi-session</td><td>?</td><td>Apr 2026</td></tr>
+<tr><td><code>kanishka-namdeo/electron-mcp</code></td><td>0</td><td><code>@kanishka-namdeo/electron-mcp-server</code></td><td>44 CDP-heavy</td><td>?</td><td>Feb 2026</td></tr>
+<tr><td><code>fracalo/electron-playwright-mcp</code></td><td>1</td><td><code>electron-playwright-mcp</code></td><td>15 live-attach</td><td>?</td><td>Apr 2026</td></tr>
+<tr><td><code>mykhlv/vscode-playwright-mcp</code></td><td>0</td><td><code>vscode-playwright-mcp</code></td><td>26 VS Code only</td><td class="red">No</td><td>Mar 2026</td></tr>
+</tbody>
+</table>
+
+<h2>3. How Playwright Connects to Electron</h2>
+<p><strong><code>electron.launch()</code></strong> — Playwright spawns Electron, reads CDP port from stderr. Full fidelity: <code>page.route()</code>, auto-wait, all Playwright APIs work. <span class="green">USE THIS.</span></p>
+<p><strong><code>chromium.connectOverCDP(url)</code></strong> — Attaches to a running app. <code>page.route()</code> and auto-wait degraded. Use as secondary for already-running apps.</p>
+<h3>Critical Electron 27+ Bug</h3>
+<p><code>evaluate()</code> randomly throws <em>"context or browser has been closed"</em> due to V8 GC. <strong>No existing MCP server handles this.</strong> Must wrap all <code>evaluate()</code> calls in retry loops with exponential backoff.</p>
+
+<h2>4. What's Missing (Gaps Nobody Has Built) <span class="gap-badge">NEW TERRITORY</span></h2>
+<ol>
+<li><strong>IPC interception</strong> — spy on <code>ipcMain</code>/<code>ipcRenderer</code> send/invoke calls</li>
+<li><strong>Native dialog stubbing</strong> — stub <code>showOpenDialog</code>/<code>showSaveDialog</code> before they open (native OS windows, Playwright can't click them)</li>
+<li><strong>App crash detection</strong> — <code>page.on('crash')</code> exists in Playwright v1.42; zero MCPs surface it</li>
+<li><strong>Window lookup by title/URL</strong> — <code>get_window_by_title()</code>, <code>wait_for_window_by_url()</code></li>
+<li><strong>Force-quit with timeout</strong> — Electron 27+ hang where <code>close()</code> never resolves if IPC handler is leaky (issue #39248)</li>
+<li><strong>HAR recording</strong> — Playwright supports it natively, no MCP exposes it</li>
+<li><strong>Main process console streaming</strong> — <code>electronApp.on('console')</code> (Playwright v1.42); existing servers poll</li>
+<li><strong>System tray</strong> — Playwright can't click tray; must call <code>app.quit()</code> via evaluate</li>
+</ol>
+
+<h2>5. MCP SDK Standards</h2>
+<ul>
+<li><strong>SDK:</strong> <code>@modelcontextprotocol/sdk@1.29.0</code>, Zod v4, <code>"type": "module"</code>, Node 18+</li>
+<li><strong>Transport:</strong> <code>StdioServerTransport</code> (all desktop automation MCPs)</li>
+<li><strong>Tool names:</strong> <code>snake_case</code> — <code>launch_app</code>, <code>take_screenshot</code>, <code>click_element</code></li>
+<li><strong>Screenshots:</strong> Always <code>{ type: 'image', data: base64, mimeType: 'image/png' }</code> — never file paths</li>
+<li><strong>bin entry</strong> required for <code>npx</code> install UX</li>
+<li><strong>Tool annotations:</strong> <code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code> per tool</li>
+</ul>
+
+<h2>6. Strategic Build Plan</h2>
+<ol>
+<li>Start from <code>robertn702/playwright-mcp-electron</code> (inherits full <code>@playwright/mcp</code> toolset + has tests)</li>
+<li>Graft in <code>mesomya/electron-driver</code>'s 38 Electron-specific tools</li>
+<li>Add <code>frozename/electron-mcp</code>'s multi-session architecture</li>
+<li>Add <code>kanishka-namdeo/electron-mcp</code>'s CDP depth (perf monitoring, network emulation)</li>
+<li><strong>Fix</strong> the Electron 27+ <code>evaluate()</code> retry bug (none of them do this)</li>
+<li><strong>Add</strong> the 8 gap tools listed above</li>
+<li>Write real tests (only robertn702 has any)</li>
+<li>Publish to npm with <code>bin</code> entry + Glama badge + awesome-mcp-servers PR</li>
+</ol>
+
+<h2>7. Registries to Submit To</h2>
+<ul>
+<li><code>registry.modelcontextprotocol.io</code> — official MCP registry</li>
+<li><code>glama.ai/mcp/servers</code> — quality score badge, widely linked</li>
+<li><code>punkpeye/awesome-mcp-servers</code> — GitHub curated list</li>
+</ul>
+
+</body>
+</html>

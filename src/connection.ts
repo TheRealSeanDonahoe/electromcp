@@ -1,0 +1,330 @@
+import { chromium, _electron as electron } from 'playwright';
+import type { ElectronApplication, Page } from 'playwright';
+import { ClassifiedError, withRetry } from './errors.js';
+import type { AppConnection, WindowInfo, ConsoleEntry } from './types.js';
+// chrome-remote-interface ships no bundled types; import dynamically to avoid TS7016
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+import CDP from 'chrome-remote-interface';
+
+export interface ConnectOptions {
+  mode: 'launch' | 'attach';
+  executablePath?: string;
+  args?: string[];
+  port?: number;
+  url?: string;
+}
+
+// Module state
+let _connection: AppConnection | null = null;
+let _connectOptions: ConnectOptions | null = null;
+let _consoleLogs: ConsoleEntry[] = [];
+let _crashDetected = false;
+let _harRecording = false;
+
+const MAX_CONSOLE_ENTRIES = 1000;
+
+export function safeString(str: unknown): string {
+  return JSON.stringify(String(str));
+}
+
+function pushConsoleEntry(entry: ConsoleEntry): void {
+  _consoleLogs.push(entry);
+  if (_consoleLogs.length > MAX_CONSOLE_ENTRIES) {
+    _consoleLogs.shift();
+  }
+}
+
+function wirePageListeners(page: Page): void {
+  page.on('console', (msg) => {
+    pushConsoleEntry({
+      type: msg.type(),
+      text: msg.text(),
+      timestamp: Date.now(),
+      process: 'renderer',
+    });
+  });
+  page.on('crash', () => {
+    _crashDetected = true;
+  });
+}
+
+async function connectWithBackoff(options: ConnectOptions): Promise<AppConnection> {
+  const maxAttempts = 5;
+  const baseDelay = 500;
+  const maxDelay = 30_000;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await doConnect(options);
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxAttempts - 1) {
+        const delay = Math.min(baseDelay * 2 ** attempt, maxDelay);
+        await new Promise((r) => setTimeout(r, delay));
+      }
+    }
+  }
+
+  throw new ClassifiedError(
+    'connection',
+    `Failed to connect after ${maxAttempts} attempts: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+    lastError,
+  );
+}
+
+async function doConnect(options: ConnectOptions): Promise<AppConnection> {
+  if (options.mode === 'launch') {
+    const executablePath = options.executablePath;
+    if (!executablePath) {
+      throw new ClassifiedError('invalid_input', 'executablePath is required for launch mode');
+    }
+
+    const electronApp: ElectronApplication = await electron.launch({
+      executablePath,
+      args: [...(options.args ?? []), '--remote-debugging-port=0'],
+    });
+
+    const page = await electronApp.firstWindow();
+    wirePageListeners(page);
+
+    return {
+      mode: 'playwright-launch',
+      electronApp,
+      page,
+    };
+  }
+
+  // attach mode
+  const port = options.port ?? 9222;
+  const cdpUrl = options.url ?? `http://localhost:${port}`;
+
+  try {
+    const browser = await chromium.connectOverCDP(cdpUrl);
+    const context = browser.contexts()[0];
+    const page = context?.pages()[0];
+    if (!page) {
+      throw new Error('No pages found in CDP target');
+    }
+    wirePageListeners(page);
+
+    return {
+      mode: 'cdp-attach',
+      port,
+      cdpClient: browser,
+      page,
+    };
+  } catch {
+    // Fallback to chrome-remote-interface
+    const client = await CDP({ port });
+    await client.Page.enable();
+
+    // chrome-remote-interface doesn't give us a Playwright Page directly;
+    // connect via chromium using the wsDebuggerUrl from the CRI target list
+    const targets: Array<{ webSocketDebuggerUrl?: string; type: string }> = await CDP.List({ port });
+    const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+    if (!pageTarget?.webSocketDebuggerUrl) {
+      await client.close();
+      throw new ClassifiedError('connection', 'No debuggable page target found via chrome-remote-interface');
+    }
+
+    const browser = await chromium.connectOverCDP(pageTarget.webSocketDebuggerUrl);
+    const context = browser.contexts()[0];
+    const page = context?.pages()[0];
+    if (!page) {
+      await client.close();
+      throw new ClassifiedError('connection', 'No page available after CDP fallback connection');
+    }
+    wirePageListeners(page);
+    await client.close();
+
+    return {
+      mode: 'cdp-attach',
+      port,
+      cdpClient: browser,
+      page,
+    };
+  }
+}
+
+export async function connect(options: ConnectOptions): Promise<AppConnection> {
+  if (_connection) {
+    await disconnect();
+  }
+  const conn = await connectWithBackoff(options);
+  _connection = conn;
+  _connectOptions = options;
+  return conn;
+}
+
+export function getConnection(): AppConnection {
+  if (!_connection) {
+    throw new ClassifiedError('not_connected', 'No active connection. Call connect() first.');
+  }
+  return _connection;
+}
+
+export async function getConnectionLive(): Promise<AppConnection> {
+  if (!_connection) {
+    throw new ClassifiedError('not_connected', 'No active connection. Call connect() first.');
+  }
+
+  try {
+    await withRetry(() => _connection!.page.evaluate(() => 1), 3, 200);
+  } catch {
+    // Page is dead — attempt reconnect
+    if (!_connectOptions) {
+      throw new ClassifiedError('not_connected', 'Connection is dead and no reconnect options available.');
+    }
+    const opts = _connectOptions;
+    _connection = null;
+    const conn = await connectWithBackoff(opts);
+    _connection = conn;
+  }
+
+  return _connection;
+}
+
+export async function disconnect(): Promise<void> {
+  if (!_connection) return;
+  const conn = _connection;
+  _connection = null;
+
+  try {
+    if (conn.mode === 'playwright-launch' && conn.electronApp) {
+      await conn.electronApp.close();
+    } else if (conn.cdpClient) {
+      const client = conn.cdpClient as { close(): Promise<void> };
+      await client.close();
+    }
+  } catch {
+    // best-effort
+  }
+}
+
+export async function stopApp(timeoutMs = 5000): Promise<void> {
+  const conn = getConnection();
+
+  const closeAttempt = (async () => {
+    if (conn.mode === 'playwright-launch' && conn.electronApp) {
+      await conn.electronApp.close();
+    } else {
+      await conn.page.goto('about:blank');
+    }
+  })();
+
+  const timeout = new Promise<void>((_, reject) =>
+    setTimeout(() => reject(new Error('stopApp timeout')), timeoutMs),
+  );
+
+  try {
+    await Promise.race([closeAttempt, timeout]);
+  } catch {
+    // Last resort: app.quit() via main process evaluate
+    try {
+      await conn.page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (globalThis as any).require?.('electron')?.app?.quit?.();
+      });
+    } catch {
+      // give up
+    }
+  }
+
+  _connection = null;
+}
+
+export async function listWindows(): Promise<WindowInfo[]> {
+  const conn = await getConnectionLive();
+
+  let pages: Page[];
+
+  if (conn.mode === 'playwright-launch' && conn.electronApp) {
+    pages = conn.electronApp.windows();
+  } else {
+    const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
+    pages = browser.contexts().flatMap((ctx) => ctx.pages());
+  }
+
+  return Promise.all(
+    pages.map(async (page, index) => {
+      const [title, url, width, height, isFocused] = await Promise.all([
+        withRetry(() => page.title(), 3, 200),
+        Promise.resolve(page.url()),
+        withRetry(() => page.evaluate(() => window.outerWidth), 3, 200),
+        withRetry(() => page.evaluate(() => window.outerHeight), 3, 200),
+        withRetry(() => page.evaluate(() => document.hasFocus()), 3, 200),
+      ]);
+      return { index, title, url, width, height, isFocused };
+    }),
+  );
+}
+
+export async function switchWindow(titleOrIndex: string | number): Promise<Page> {
+  const conn = await getConnectionLive();
+
+  const windows = await listWindows();
+  let target: WindowInfo | undefined;
+
+  if (typeof titleOrIndex === 'number') {
+    target = windows.find((w) => w.index === titleOrIndex);
+  } else {
+    target = windows.find((w) => w.title.includes(titleOrIndex));
+  }
+
+  if (!target) {
+    throw new ClassifiedError(
+      'element_not_found',
+      `No window matching ${JSON.stringify(titleOrIndex)}`,
+    );
+  }
+
+  let pages: Page[];
+  if (conn.mode === 'playwright-launch' && conn.electronApp) {
+    pages = conn.electronApp.windows();
+  } else {
+    const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
+    pages = browser.contexts().flatMap((ctx) => ctx.pages());
+  }
+
+  const page = pages[target.index];
+  if (!page) {
+    throw new ClassifiedError('element_not_found', `Window at index ${target.index} no longer exists`);
+  }
+
+  await page.bringToFront();
+  _connection!.page = page;
+  return page;
+}
+
+export function getConsoleLogs(processType?: 'renderer' | 'main', limit = 100): ConsoleEntry[] {
+  const filtered = processType
+    ? _consoleLogs.filter((e) => e.process === processType)
+    : _consoleLogs;
+  return filtered.slice(-limit);
+}
+
+export function appendMainLog(text: string): void {
+  pushConsoleEntry({
+    type: 'log',
+    text,
+    timestamp: Date.now(),
+    process: 'main',
+  });
+}
+
+export function getHarStatus(): boolean {
+  return _harRecording;
+}
+
+export function setHarRecording(v: boolean): void {
+  _harRecording = v;
+}
+
+export function isCrashDetected(): boolean {
+  return _crashDetected;
+}
+
+export function resetCrash(): void {
+  _crashDetected = false;
+}
