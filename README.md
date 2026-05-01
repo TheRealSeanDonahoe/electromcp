@@ -2,7 +2,7 @@
 
 > An Electron · Playwright · MCP Server
 
-![ElectroMCP Hero](assets/hero.png)
+![ElectroMCP Hero](assets/electromcp-hero.png)
 
 ---
 
@@ -25,7 +25,7 @@ This isn't AI-assisted QA. This is AI-operated QA. There's a difference.
 ---
 
 [![CI](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml/badge.svg)](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml)
-[![npm version](https://badge.fury.io/js/electromcp.svg)](https://www.npmjs.com/package/electromcp)
+[![npm version](https://img.shields.io/npm/v/electromcp.svg)](https://www.npmjs.com/package/electromcp)
 
 ---
 
