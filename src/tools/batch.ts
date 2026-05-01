@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { connect, getConnectOptions, stopHar } from '../connection.js';
+import { connect, getConnectOptions, stopHar, stopVideo } from '../connection.js';
 import { jsonResult, errorResult } from './_format.js';
 import type { Telemetry } from '../telemetry.js';
 
@@ -68,6 +68,52 @@ export function registerBatchTools(server: Server, _telemetry: Telemetry): void 
           saved: true,
           path: harPath,
           note: 'HAR file saved. App session ended — call app_launch to reconnect.',
+        });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'app_record_video',
+    'Start video recording of the Electron app session. Relaunches the app with Playwright video recording enabled. Requires launch mode (app_launch, not app_connect). Call app_stop_video to flush and get the file path.',
+    {
+      outputDir: z.string().describe('Directory to write the video file to, e.g. "/tmp/videos"'),
+    },
+    async (args) => {
+      const { outputDir } = args as { outputDir: string };
+      try {
+        const currentOpts = getConnectOptions();
+        if (!currentOpts) {
+          return errorResult(new Error('No app is connected. Call app_launch first, then app_record_video.'));
+        }
+        if (currentOpts.mode !== 'launch') {
+          return errorResult(new Error('Video recording requires launch mode. Use app_launch (not app_connect) before calling app_record_video.'));
+        }
+        await connect({ ...currentOpts, videoDir: outputDir });
+        return jsonResult({
+          recording: true,
+          outputDir,
+          note: 'App relaunched with video recording active. Call app_stop_video when done to get the file path.',
+        });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.tool(
+    'app_stop_video',
+    'Stop video recording and save the file. Closes the Playwright context which finalizes the .webm video. The app session ends — call app_launch to reconnect.',
+    {},
+    async (_args) => {
+      try {
+        const videoPath = await stopVideo();
+        return jsonResult({
+          saved: true,
+          path: videoPath,
+          note: 'Video saved. App session ended — call app_launch to reconnect.',
         });
       } catch (err) {
         return errorResult(err);

@@ -13,6 +13,7 @@ export interface ConnectOptions {
   port?: number;
   url?: string;
   harPath?: string;
+  videoDir?: string;
 }
 
 // Module state
@@ -21,6 +22,7 @@ let _connectOptions: ConnectOptions | null = null;
 let _consoleLogs: ConsoleEntry[] = [];
 let _crashDetected = false;
 let _harRecording = false;
+let _videoRecording = false;
 let _reconnectPromise: Promise<AppConnection> | null = null;
 
 const MAX_CONSOLE_ENTRIES = 1000;
@@ -86,9 +88,11 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
       executablePath,
       args: [...(options.args ?? []), `--remote-debugging-port=${options.port ?? 0}`],
       ...(options.harPath && { recordHar: { path: options.harPath } }),
+      ...(options.videoDir && { recordVideo: { dir: options.videoDir } }),
     });
 
     _harRecording = !!options.harPath;
+    _videoRecording = !!options.videoDir;
 
     let page: Page;
     try {
@@ -343,6 +347,26 @@ export function getHarStatus(): boolean {
 
 export function setHarRecording(v: boolean): void {
   _harRecording = v;
+}
+
+export function getVideoStatus(): boolean {
+  return _videoRecording;
+}
+
+export async function stopVideo(): Promise<string | null> {
+  const conn = getConnection();
+  if (!_videoRecording) {
+    throw new ClassifiedError('invalid_input', 'No video recording is active. Use app_record_video to start one.');
+  }
+  if (conn.mode !== 'playwright-launch' || !conn.electronApp) {
+    throw new ClassifiedError('invalid_input', 'Video stop requires launch mode — CDP attach mode does not support video recording.');
+  }
+  const video = conn.page.video();
+  const videoPath = video ? await video.path() : null;
+  await conn.electronApp.context().close();
+  _connection = null;
+  _videoRecording = false;
+  return videoPath;
 }
 
 export function isCrashDetected(): boolean {
