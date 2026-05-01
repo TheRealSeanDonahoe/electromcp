@@ -9,6 +9,7 @@ export type ErrorCategory =
   | 'app_crashed'
   | 'invalid_input'
   | 'launch_resolution_failed'
+  | 'main_eval_failed'
   | 'unknown';
 
 const HINTS: Record<ErrorCategory, string> = {
@@ -24,6 +25,8 @@ const HINTS: Record<ErrorCategory, string> = {
   invalid_input: 'A tool argument is missing or invalid. Check the tool schema and retry.',
   launch_resolution_failed:
     'app_launch could not auto-resolve an Electron binary. See the structured attempts list and the suggested compile command.',
+  main_eval_failed:
+    'Main-process evaluate failed — the Electron main process may have died or the eval channel is torn down.',
   unknown: 'An unexpected error occurred. Check the telemetry log for details.',
 };
 
