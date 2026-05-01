@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { setHarRecording } from '../connection.js';
+import { connect, getConnectOptions, stopHar } from '../connection.js';
 import { jsonResult, errorResult } from './_format.js';
 import type { Telemetry } from '../telemetry.js';
 
@@ -10,7 +10,7 @@ type Server = {
 export function registerBatchTools(server: Server, _telemetry: Telemetry): void {
   server.tool(
     'batch_run',
-    'Meta-tool for multi-step flows. Pass a list of {tool, args} steps — the AI will execute them in order using the individual tool calls.',
+    'Plan a multi-step interaction sequence. Returns an ordered step list for the AI to execute using individual tool calls — does NOT execute automatically. Use this to map out a flow, then call each tool in sequence.',
     {
       steps: z.array(
         z.object({
@@ -21,29 +21,35 @@ export function registerBatchTools(server: Server, _telemetry: Telemetry): void 
     },
     async (args) => {
       const { steps } = args as { steps: Array<{ tool: string; args?: Record<string, unknown> }> };
-      try {
-        return jsonResult({
-          steps: steps.length,
-          message: 'Execute these steps using the individual tools: ' + steps.map((s) => s.tool).join(' → '),
-        });
-      } catch (err) {
-        return errorResult(err);
-      }
+      return jsonResult({
+        steps: steps.length,
+        plan: steps.map((s, i) => ({ step: i + 1, tool: s.tool, args: s.args ?? {} })),
+        message: 'Execute each step in order using the individual tools: ' + steps.map((s) => s.tool).join(' → '),
+      });
     },
   );
 
   server.tool(
     'app_record_har',
-    'Start HAR recording. Note: HAR recording must be enabled at launch time — restart with harPath option for full capture.',
+    'Start HAR network recording. Relaunches the app with Playwright HAR recording enabled. Requires the app to have been launched via app_launch (not app_connect). Call app_stop_har to flush and save the file.',
     {
-      outputPath: z.string().optional(),
+      outputPath: z.string().describe('File path to write the HAR to, e.g. "/tmp/network.har"'),
     },
-    async (_args) => {
+    async (args) => {
+      const { outputPath } = args as { outputPath: string };
       try {
-        setHarRecording(true);
+        const currentOpts = getConnectOptions();
+        if (!currentOpts) {
+          return errorResult(new Error('No app is connected. Call app_launch first, then app_record_har.'));
+        }
+        if (currentOpts.mode !== 'launch') {
+          return errorResult(new Error('HAR recording requires launch mode. Use app_launch (not app_connect) before calling app_record_har.'));
+        }
+        await connect({ ...currentOpts, harPath: outputPath });
         return jsonResult({
           recording: true,
-          note: 'HAR recording must be enabled at launch time — restart with harPath option',
+          path: outputPath,
+          note: 'App relaunched with HAR recording active. Call app_stop_har when done to flush the file.',
         });
       } catch (err) {
         return errorResult(err);
@@ -53,12 +59,16 @@ export function registerBatchTools(server: Server, _telemetry: Telemetry): void 
 
   server.tool(
     'app_stop_har',
-    'Stop HAR recording.',
+    'Stop HAR recording and save the file. Closes the Playwright context (which flushes the HAR per Playwright spec). The app session ends — call app_launch to reconnect.',
     {},
     async (_args) => {
       try {
-        setHarRecording(false);
-        return jsonResult({ recording: false });
+        const harPath = await stopHar();
+        return jsonResult({
+          saved: true,
+          path: harPath,
+          note: 'HAR file saved. App session ended — call app_launch to reconnect.',
+        });
       } catch (err) {
         return errorResult(err);
       }

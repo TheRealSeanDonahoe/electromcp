@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getConnection } from '../connection.js';
+import { getConnectionLive } from '../connection.js';
 import { jsonResult, errorResult, imageResult } from './_format.js';
 import type { Telemetry } from '../telemetry.js';
 
@@ -8,7 +8,7 @@ type Server = {
 };
 
 async function getPage(windowIndex?: number) {
-  const conn = getConnection();
+  const conn = await getConnectionLive();
   if (windowIndex !== undefined && conn.electronApp) {
     const windows = await conn.electronApp.windows();
     return windows[windowIndex] ?? conn.page;
@@ -63,7 +63,7 @@ export function registerVisualTools(server: Server, _telemetry: Telemetry): void
     async (args) => {
       const { selector } = args as { selector?: string };
       try {
-        const conn = getConnection();
+        const conn = await getConnectionLive();
         const html = selector
           ? await conn.page.locator(selector).innerHTML()
           : await conn.page.content();

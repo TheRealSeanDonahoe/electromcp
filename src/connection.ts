@@ -12,6 +12,7 @@ export interface ConnectOptions {
   args?: string[];
   port?: number;
   url?: string;
+  harPath?: string;
 }
 
 // Module state
@@ -20,6 +21,7 @@ let _connectOptions: ConnectOptions | null = null;
 let _consoleLogs: ConsoleEntry[] = [];
 let _crashDetected = false;
 let _harRecording = false;
+let _reconnectPromise: Promise<AppConnection> | null = null;
 
 const MAX_CONSOLE_ENTRIES = 1000;
 
@@ -82,10 +84,19 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
 
     const electronApp: ElectronApplication = await electron.launch({
       executablePath,
-      args: [...(options.args ?? []), '--remote-debugging-port=0'],
+      args: [...(options.args ?? []), `--remote-debugging-port=${options.port ?? 0}`],
+      ...(options.harPath && { recordHar: { path: options.harPath } }),
     });
 
-    const page = await electronApp.firstWindow();
+    _harRecording = !!options.harPath;
+
+    let page: Page;
+    try {
+      page = await electronApp.firstWindow();
+    } catch (err) {
+      await electronApp.close().catch(() => {});
+      throw err;
+    }
     wirePageListeners(page);
 
     return {
@@ -114,7 +125,7 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
       cdpClient: browser,
       page,
     };
-  } catch {
+  } catch (primaryError) {
     // Fallback to chrome-remote-interface
     const client = await CDP({ port });
     await client.Page.enable();
@@ -125,7 +136,7 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
     const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
     if (!pageTarget?.webSocketDebuggerUrl) {
       await client.close();
-      throw new ClassifiedError('connection', 'No debuggable page target found via chrome-remote-interface');
+      throw new ClassifiedError('connection', 'No debuggable page target found via chrome-remote-interface', primaryError);
     }
 
     const browser = await chromium.connectOverCDP(pageTarget.webSocketDebuggerUrl);
@@ -133,7 +144,7 @@ async function doConnect(options: ConnectOptions): Promise<AppConnection> {
     const page = context?.pages()[0];
     if (!page) {
       await client.close();
-      throw new ClassifiedError('connection', 'No page available after CDP fallback connection');
+      throw new ClassifiedError('connection', 'No page available after CDP fallback connection', primaryError);
     }
     wirePageListeners(page);
     await client.close();
@@ -172,17 +183,21 @@ export async function getConnectionLive(): Promise<AppConnection> {
   try {
     await withRetry(() => _connection!.page.evaluate(() => 1), 3, 200);
   } catch {
-    // Page is dead — attempt reconnect
+    // Page is dead — gate concurrent callers on a single reconnect promise
     if (!_connectOptions) {
       throw new ClassifiedError('not_connected', 'Connection is dead and no reconnect options available.');
     }
-    const opts = _connectOptions;
-    _connection = null;
-    const conn = await connectWithBackoff(opts);
-    _connection = conn;
+    if (!_reconnectPromise) {
+      const opts = _connectOptions;
+      _reconnectPromise = connectWithBackoff(opts).then(
+        (conn) => { _connection = conn; _reconnectPromise = null; return conn; },
+        (err) => { _connection = null; _reconnectPromise = null; throw err; },
+      );
+    }
+    await _reconnectPromise;
   }
 
-  return _connection;
+  return _connection!;
 }
 
 export async function disconnect(): Promise<void> {
@@ -197,8 +212,8 @@ export async function disconnect(): Promise<void> {
       const client = conn.cdpClient as { close(): Promise<void> };
       await client.close();
     }
-  } catch {
-    // best-effort
+  } catch (err) {
+    appendMainLog(`disconnect error: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -263,13 +278,30 @@ export async function listWindows(): Promise<WindowInfo[]> {
 export async function switchWindow(titleOrIndex: string | number): Promise<Page> {
   const conn = await getConnectionLive();
 
-  const windows = await listWindows();
-  let target: WindowInfo | undefined;
-
-  if (typeof titleOrIndex === 'number') {
-    target = windows.find((w) => w.index === titleOrIndex);
+  // Fetch pages once — avoids TOCTOU between window enumeration and index lookup
+  let pages: Page[];
+  if (conn.mode === 'playwright-launch' && conn.electronApp) {
+    pages = conn.electronApp.windows();
   } else {
-    target = windows.find((w) => w.title.includes(titleOrIndex));
+    const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
+    pages = browser.contexts().flatMap((ctx) => ctx.pages());
+  }
+
+  const windowInfos = await Promise.all(
+    pages.map(async (page, index) => ({
+      index,
+      title: await page.title().catch(() => ''),
+      url: page.url(),
+    })),
+  );
+
+  let target: { index: number } | undefined;
+  if (typeof titleOrIndex === 'number') {
+    target = windowInfos.find((w) => w.index === titleOrIndex);
+  } else {
+    target = windowInfos.find(
+      (w) => w.title.includes(titleOrIndex) || w.url.includes(titleOrIndex),
+    );
   }
 
   if (!target) {
@@ -277,14 +309,6 @@ export async function switchWindow(titleOrIndex: string | number): Promise<Page>
       'element_not_found',
       `No window matching ${JSON.stringify(titleOrIndex)}`,
     );
-  }
-
-  let pages: Page[];
-  if (conn.mode === 'playwright-launch' && conn.electronApp) {
-    pages = conn.electronApp.windows();
-  } else {
-    const browser = conn.cdpClient as { contexts(): Array<{ pages(): Page[] }> };
-    pages = browser.contexts().flatMap((ctx) => ctx.pages());
   }
 
   const page = pages[target.index];
@@ -327,4 +351,24 @@ export function isCrashDetected(): boolean {
 
 export function resetCrash(): void {
   _crashDetected = false;
+}
+
+export function getConnectOptions(): ConnectOptions | null {
+  return _connectOptions;
+}
+
+export async function stopHar(): Promise<string | null> {
+  const conn = getConnection();
+  if (!_harRecording) {
+    throw new ClassifiedError('invalid_input', 'No HAR recording is active. Use app_record_har to start one.');
+  }
+  if (conn.mode !== 'playwright-launch' || !conn.electronApp) {
+    throw new ClassifiedError('invalid_input', 'HAR stop requires launch mode — CDP attach mode does not support HAR recording.');
+  }
+  const harPath = _connectOptions?.harPath ?? null;
+  // Closing the context flushes the HAR file per Playwright spec.
+  await conn.electronApp.context().close();
+  _connection = null;
+  _harRecording = false;
+  return harPath;
 }

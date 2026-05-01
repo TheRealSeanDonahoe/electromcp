@@ -1,17 +1,17 @@
 {
-  "name": "electron-playwright-mcp",
-  "version": "1.0.0",
+  "name": "electromcp",
+  "version": "1.1.0",
   "description": "Connect Claude to any Electron app — testing, debugging, visual QA, and full automation",
   "type": "module",
   "main": "build/index.js",
   "bin": {
-    "electron-playwright-mcp": "build/index.js"
+    "electromcp": "build/index.js"
   },
   "scripts": {
     "build": "tsc",
     "start": "node build/index.js",
     "dev": "tsx src/index.ts",
-    "test": "node --experimental-vm-modules node_modules/.bin/jest"
+    "test": "tsc && node --experimental-vm-modules node_modules/.bin/jest"
   },
   "keywords": [
     "mcp",
@@ -20,15 +20,18 @@
     "playwright",
     "automation",
     "testing",
-    "stagehand",
-    "modelcontextprotocol"
+    "modelcontextprotocol",
+    "desktop-automation",
+    "electron-testing",
+    "ai-testing",
+    "claude",
+    "electron-playwright"
   ],
   "license": "MIT",
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
-    "@browserbasehq/stagehand": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.12.1",
     "chrome-remote-interface": "^0.33.2",
     "playwright": "^1.44.0",
@@ -37,6 +40,7 @@
   "devDependencies": {
     "@types/jest": "^29.0.0",
     "@types/node": "^20.19.39",
+    "electron": "^29.4.6",
     "jest": "^29.0.0",
     "tsx": "^4.7.0",
     "typescript": "^5.4.0"

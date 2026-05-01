@@ -29,7 +29,7 @@ export function registerInteractionTools(server: Server, _telemetry: Telemetry):
 
   server.tool(
     'ui_act',
-    'Natural language interaction — use accessibility_snapshot first to find the right selector, then use ui_click.',
+    'Returns a screenshot plus the instruction so the AI can plan the interaction. Does NOT execute automatically — follow up with ui_click/ui_type using selectors from ui_accessibility_snapshot.',
     {
       instruction: z.string(),
     },

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getConnection, connect, disconnect, stopApp } from '../connection.js';
+import { getConnection, getConnectionLive, connect, disconnect, stopApp } from '../connection.js';
 import { jsonResult, errorResult } from './_format.js';
 import type { Telemetry } from '../telemetry.js';
 
@@ -15,15 +15,17 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
       executablePath: z.string(),
       args: z.array(z.string()).optional(),
       debugPort: z.number().optional(),
+      harPath: z.string().optional(),
     },
     async (args) => {
-      const { executablePath, args: appArgs, debugPort } = args as {
+      const { executablePath, args: appArgs, debugPort, harPath } = args as {
         executablePath: string;
         args?: string[];
         debugPort?: number;
+        harPath?: string;
       };
       try {
-        const conn = await connect({ mode: 'launch', executablePath, args: appArgs, port: debugPort });
+        const conn = await connect({ mode: 'launch', executablePath, args: appArgs, port: debugPort, harPath });
         const pages = conn.electronApp ? await conn.electronApp.windows() : [conn.page];
         return jsonResult({ connected: true, mode: 'launch', windows: pages.length });
       } catch (err) {
@@ -83,11 +85,11 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
 
   server.tool(
     'app_health',
-    'Check connection health and current page state.',
+    'Check connection health and current page state. Triggers reconnect if the page is dead.',
     {},
     async (_args) => {
       try {
-        const conn = getConnection();
+        const conn = await getConnectionLive();
         const info = await conn.page.evaluate(() => ({
           title: document.title,
           url: location.href,

@@ -1,144 +1,165 @@
-# electron-playwright-mcp
+# ElectroMCP
 
-> Connect Claude to any Electron app — visual QA, debugging, testing, and full automation
+> An Electron · Playwright · MCP Server
 
-## Why
+![ElectroMCP Hero](assets/hero.png)
 
-The typical QA loop with Claude is manual: run your app, take a screenshot, paste it into the chat, describe what looks wrong, make a change, repeat. `electron-playwright-mcp` closes that loop. Claude connects directly to your Electron app via Playwright and CDP, sees the live UI, runs your test suite, clicks through flows, reads console logs, and evaluates JavaScript in both the renderer and main processes — without you lifting a finger between iterations.
+---
 
-## Quick Start
+# Your AI is flying blind inside your Electron app.
 
+Whether you're working with Claude, Gemini, Codex, Cursor, Windsurf, or GitHub Copilot — every time you want your AI to help with your UI, you're doing the same painful loop:
+
+Run the app. Screenshot it. Paste it in. Describe what's wrong. Wait. Get an answer. Make a change. Start over.
+
+You've become a human copy-paste machine. Manually bridging the gap between the most capable AI tools in history and the product you're building, one screenshot at a time.
+
+**ElectroMCP** removes you from that loop entirely.
+
+It's an MCP server. Connect it once to any MCP-compatible AI. Now your AI opens your app, takes its own screenshots, clicks through your flows, reads the console, runs your test suite, and comes back with a full report before you've even looked. Not a guess. A report — bugs, visual inconsistencies, broken interactions, console errors, the lot.
+
+The QA session that used to take you an hour? It's a ten-second conversation now.
+
+This isn't AI-assisted QA. This is AI-operated QA. There's a difference.
+
+---
+
+[![CI](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml/badge.svg)](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml)
+[![npm version](https://badge.fury.io/js/electromcp.svg)](https://www.npmjs.com/package/electromcp)
+
+---
+
+## What This Looks Like In Practice
+
+You open your AI of choice. You say: *"Check my onboarding flow. Make sure every screen looks right and the button on step 3 works."*
+
+Your AI launches the app, navigates every screen, takes screenshots, clicks the button, reads the result, and comes back with a full breakdown. You didn't paste a single screenshot. You didn't describe a single UI element. You just asked.
+
+That is what this tool does.
+
+---
+
+## Install
+
+The core command is the same everywhere — `npx electromcp`. Only the config location differs by AI tool.
+
+### Claude Code (one command)
+
+```bash
+claude mcp add electromcp -- npx electromcp
 ```
-npx electron-playwright-mcp
-```
 
-## Claude Desktop Config
+### Claude Desktop
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
 
 ```json
 {
   "mcpServers": {
-    "electron-playwright-mcp": {
+    "electromcp": {
       "command": "npx",
-      "args": ["electron-playwright-mcp"]
+      "args": ["electromcp"]
     }
   }
 }
 ```
 
-## Tools
+### Gemini CLI
 
-### App Lifecycle
-
-| Tool | Description |
-|------|-------------|
-| `app_launch` | Launch an Electron app and connect to it via Playwright |
-| `app_connect` | Attach to a running Electron app via CDP |
-| `app_disconnect` | Disconnect from the current app without stopping it |
-| `app_stop` | Stop the Electron app and disconnect |
-| `app_health` | Check connection health and current page state |
-
-### Visual Inspection
-
-| Tool | Description |
-|------|-------------|
-| `ui_screenshot` | Take a screenshot of the current window |
-| `ui_accessibility_snapshot` | Returns the accessibility tree — cheaper than a screenshot, use this first |
-| `ui_get_dom` | Get HTML content of the page or a specific element |
-| `ui_observe` | Use when visual inspection is needed — returns screenshot for AI analysis |
-
-### Interaction
-
-| Tool | Description |
-|------|-------------|
-| `ui_click` | Click an element by selector |
-| `ui_act` | Natural language interaction — find selector with `ui_accessibility_snapshot` first |
-| `ui_type` | Type text into an element character by character |
-| `ui_fill` | Fill an input with a value instantly (no delay) |
-| `ui_press` | Press a key, optionally focused on a specific element |
-| `ui_hover` | Hover over an element |
-| `ui_scroll` | Scroll the page or an element in a direction |
-| `ui_wait_for` | Wait for an element to reach a specific state |
-| `ui_get_element` | Get text, value, attributes, bounding box, visibility, and enabled state for an element |
-
-### Debugging
-
-| Tool | Description |
-|------|-------------|
-| `app_console_logs` | Retrieve console logs from renderer and/or main process |
-| `app_evaluate_renderer` | Run JavaScript in the renderer process |
-| `app_evaluate_main` | Run JavaScript in the main process (requires `ALLOW_MAIN_EVAL=1`) |
-| `app_crash_status` | Check if the renderer has crashed since last reset |
-| `app_crash_reset` | Reset the crash flag so future `app_crash_status` checks start fresh |
-
-### Test Runner
-
-| Tool | Description |
-|------|-------------|
-| `test_run` | Run a test command and return pass/fail counts and output |
-| `test_run_file` | Run tests in a specific file using jest, vitest, or playwright |
-| `test_run_grep` | Run tests matching a name pattern using jest or vitest |
-| `test_get_results` | Return results from the last test run |
-
-### Window Management
-
-| Tool | Description |
-|------|-------------|
-| `window_list` | List all open windows with index, title, and URL |
-| `window_switch` | Switch focus to a window by index or title/URL substring |
-| `window_get_by_title` | Find the first window whose title contains a given string |
-
-### Electron-Specific
-
-| Tool | Description |
-|------|-------------|
-| `electron_ipc_send` | Send a message on an IPC channel via `ipcRenderer` |
-| `electron_stub_dialog` | Stub native OS file pickers and dialogs before triggering them |
-| `electron_on_crash` | Wait until a renderer crash is detected or the timeout elapses |
-
-### Batch & Recording
-
-| Tool | Description |
-|------|-------------|
-| `batch_run` | Execute a list of `{tool, args}` steps in order |
-| `app_record_har` | Start HAR recording (must be enabled at launch time) |
-| `app_stop_har` | Stop HAR recording |
-
-## How Claude Uses This
-
-**Test mode** — Claude calls `test_run` or `test_run_file`, reads pass/fail output, and iterates on your code until tests pass.
-
-**Automation mode** — Claude calls `ui_accessibility_snapshot` to map the current UI, then drives it with `ui_click`, `ui_type`, `ui_fill`, and `ui_press` to navigate flows and verify state.
-
-**Visual QA mode** — Claude calls `ui_screenshot` and `ui_observe` to inspect the rendered UI, then describes what looks wrong, flags regressions, or confirms expected appearance.
-
-Claude picks the right mode based on the task. Visual tools are used when structural inspection is insufficient, not by default.
-
-## Connecting to Your App
-
-**Launch from source:**
+Edit `~/.gemini/settings.json`:
 
 ```json
 {
-  "tool": "app_launch",
-  "args": {
-    "command": "npx electron .",
-    "cwd": "/path/to/your/app"
+  "mcpServers": {
+    "electromcp": {
+      "command": "npx",
+      "args": ["electromcp"]
+    }
   }
 }
 ```
 
-**Attach to a running app:**
+### Cursor
+
+Edit `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (project-level):
 
 ```json
 {
-  "tool": "app_connect",
-  "args": {
-    "port": 9222
+  "mcpServers": {
+    "electromcp": {
+      "command": "npx",
+      "args": ["electromcp"]
+    }
   }
 }
 ```
 
-For CDP attach, your app must start with `--remote-debugging-port`. Add it to your launch script:
+### Windsurf
+
+Edit `~/.codeium/windsurf/mcp_settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "electromcp": {
+      "command": "npx",
+      "args": ["electromcp"]
+    }
+  }
+}
+```
+
+### VS Code (GitHub Copilot)
+
+Edit `.vscode/mcp.json` in your project:
+
+```json
+{
+  "servers": {
+    "electromcp": {
+      "command": "npx",
+      "args": ["electromcp"]
+    }
+  }
+}
+```
+
+### Smithery (any AI)
+
+```bash
+npx @smithery/cli install electromcp
+```
+
+Smithery handles the config automatically for whichever AI tool you're using.
+
+---
+
+## Connecting Your AI to Your App
+
+### Launch from source
+
+```
+app_launch  {
+  executablePath: "/path/to/electron",
+  args: ["/path/to/your-app"]
+}
+```
+
+Full feature set: screenshots, accessibility tree, HAR recording, dialog stubs, everything.
+
+### Attach to a running instance
+
+```
+app_connect  { port: 9222 }
+```
+
+Add one line to `main.js` to enable the debug port:
+
+```js
+app.commandLine.appendSwitch('remote-debugging-port', '9222');
+```
+
+Or via `package.json`:
 
 ```json
 {
@@ -148,31 +169,142 @@ For CDP attach, your app must start with `--remote-debugging-port`. Add it to yo
 }
 ```
 
-Or pass it programmatically in `main.js`:
+---
 
-```js
-app.commandLine.appendSwitch('remote-debugging-port', '9222');
+## Tools
+
+### App Lifecycle
+
+| Tool | What It Does |
+|------|-------------|
+| `app_launch` | Launch an Electron app via Playwright. Full fidelity: screenshots, HAR, dialog stubs. Accepts `executablePath`, `args`, `debugPort`, `harPath`. |
+| `app_connect` | Attach to a running app over CDP. Accepts `port` (default 9222) or a full `url`. |
+| `app_disconnect` | Disconnect without killing the app. |
+| `app_stop` | Shut down the app and disconnect. |
+| `app_health` | Ping the connection. If the page is dead, triggers automatic reconnect. |
+
+### Visual Inspection
+
+| Tool | What It Does |
+|------|-------------|
+| `ui_screenshot` | Take a full screenshot of the current window. |
+| `ui_accessibility_snapshot` | Return the full accessibility tree. Faster and cheaper than a screenshot. Use this first when you want to understand structure rather than visuals. |
+| `ui_get_dom` | Get the raw HTML of the page or a specific element. |
+| `ui_observe` | Capture the visual state for AI analysis. Returns the screenshot with context so the AI can reason about what it sees. |
+
+### Interaction
+
+| Tool | What It Does |
+|------|-------------|
+| `ui_click` | Click any element by selector or visible text. |
+| `ui_fill` | Fill an input field instantly (no typing delay). |
+| `ui_type` | Type text character by character. Useful when apps respond to keystrokes rather than final values. |
+| `ui_press` | Press a keyboard shortcut: `Enter`, `Escape`, `Ctrl+S`, `Cmd+K`, anything. |
+| `ui_hover` | Hover over an element to trigger tooltips or hover states. |
+| `ui_scroll` | Scroll the page or a specific element in any direction. |
+| `ui_wait_for` | Wait for a selector to appear, disappear, or become visible. |
+| `ui_get_element` | Get the attributes, text content, bounding box, visibility, and enabled state of an element. |
+| `ui_act` | Returns a screenshot so the AI can decide what to do next. You describe the goal, the AI figures out the selector. |
+
+### Debugging
+
+| Tool | What It Does |
+|------|-------------|
+| `app_console_logs` | Pull the console output from the renderer process. Everything `console.log`, `console.error`, and `console.warn` produced since launch. |
+| `app_evaluate_renderer` | Run any JavaScript in the renderer process and get the return value. Inspect live state, query the DOM, check variables. |
+| `app_evaluate_main` | Run JavaScript in the main process. Requires `ALLOW_MAIN_EVAL=1`. Intentionally gated. |
+| `app_crash_status` | Check whether the renderer has crashed. |
+| `app_crash_reset` | Clear the crash flag and continue. |
+
+### Test Runner
+
+| Tool | What It Does |
+|------|-------------|
+| `test_run` | Run any shell command and parse it as a test run: pass/fail counts, failure details, raw output. Works with Jest, Vitest, Playwright, Mocha, or anything that exits non-zero on failure. |
+| `test_run_file` | Run a specific test file. |
+| `test_run_grep` | Run tests matching a name pattern. |
+| `test_get_results` | Return the parsed results from the last test run. |
+
+### Window Management
+
+| Tool | What It Does |
+|------|-------------|
+| `window_list` | List every open window: title, URL, dimensions, focus state. |
+| `window_switch` | Switch to a window by title substring or index. |
+| `window_get_by_title` | Find the first window whose title contains a given string. |
+
+### Electron-Specific
+
+| Tool | What It Does |
+|------|-------------|
+| `electron_ipc_send` | Send a message on any IPC channel via `ipcRenderer`. Works in launch and CDP modes. Tries `contextBridge` first, then `nodeIntegration` fallback. |
+| `electron_stub_dialog` | Stub native OS dialogs **before** the action that opens them. Native dialogs block Playwright, so stub them so flows don't hang. |
+| `electron_on_crash` | Wait for a renderer crash or timeout. Useful for crash-recovery testing. |
+
+### Network Recording
+
+| Tool | What It Does |
+|------|-------------|
+| `batch_run` | Plan a multi-step sequence. Returns an ordered list for the AI to execute one tool at a time. |
+| `app_record_har` | Start HAR network recording. Relaunches the app with `recordHar` enabled and captures every HTTP request and response. |
+| `app_stop_har` | Flush and save the HAR file. Ends the session; call `app_launch` to reconnect. |
+
+---
+
+## The Recommended Flow
+
 ```
+1. app_health                 confirm the connection is alive
+2. ui_accessibility_snapshot  understand what's on screen (no image cost)
+3. ui_screenshot              capture the visual state (only when layout matters)
+4. ui_click / ui_fill / ...   interact with the app
+5. ui_accessibility_snapshot  verify the result
+```
+
+For debugging:
+
+```
+1. app_console_logs           what did the renderer actually log?
+2. app_evaluate_renderer      inspect live DOM, variables, state
+3. app_evaluate_main          check main process (needs ALLOW_MAIN_EVAL=1)
+```
+
+---
 
 ## Environment Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ALLOW_MAIN_EVAL` | unset | Set to `1` to enable `app_evaluate_main` (runs JS in the main process) |
+| `ALLOW_MAIN_EVAL` | unset | Set to `1` to enable `app_evaluate_main` |
+
+---
+
+## Limitations Worth Knowing
+
+**`electron_ipc_send`** sends from the renderer. If your app uses `contextIsolation: true` without a contextBridge-exposed `ipcRenderer` and without `nodeIntegration: true`, the call fails with a clear error.
+
+**HAR recording** requires launch mode. It cannot be added to an existing CDP session.
+
+**`app_evaluate_main`** is launch mode only and requires `ALLOW_MAIN_EVAL=1`.
+
+**Headless mode** is not officially supported by Electron. On Linux CI: `xvfb-run npm test`.
+
+---
 
 ## Development
 
-```
+```bash
+git clone https://github.com/TheRealSeanDonahoe/electromcp
+cd electromcp
 npm install
-npm run build
-npm run dev
+npm run build    # tsc -> build/
+npm run dev      # tsx src/index.ts
+npm test         # builds + runs 8 integration tests against a real Electron window
 ```
 
-Run tests:
+On Linux: `xvfb-run npm test`
 
-```
-npm test
-```
+---
 
 ## License
 

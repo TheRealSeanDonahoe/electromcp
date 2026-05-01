@@ -19,20 +19,18 @@ export function registerElectronTools(server: Server, _telemetry: Telemetry): vo
       const { channel, args: ipcArgs } = args as { channel: string; args: unknown[] };
       try {
         const conn = getConnection();
-        if (conn.electronApp) {
-          await conn.electronApp.evaluate(
-            ({ ipcRenderer }, { ch, a }: { ch: string; a: unknown[] }) => ipcRenderer.send(ch, ...a),
-            { ch: channel, a: ipcArgs },
-          );
-        } else {
-          await conn.page.evaluate(
-            ([ch, ...a]: unknown[]) => {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              (window as any).electron?.ipcRenderer?.send(ch, ...a);
-            },
-            [channel, ...ipcArgs],
-          );
-        }
+        // Always send from renderer context — ipcRenderer is a renderer-process module.
+        // electronApp.evaluate() runs in the main process where ipcRenderer is undefined.
+        await conn.page.evaluate(
+          ([ch, ...a]: unknown[]) => {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const ipc = (window as any).electron?.ipcRenderer
+              ?? (typeof require !== 'undefined' ? (require as any)('electron')?.ipcRenderer : undefined);
+            if (!ipc) throw new Error('ipcRenderer not accessible — expose it via contextBridge or enable nodeIntegration');
+            ipc.send(ch, ...a);
+          },
+          [channel, ...ipcArgs],
+        );
         return jsonResult({ sent: channel, args: ipcArgs });
       } catch (err) {
         return errorResult(err);
@@ -71,16 +69,15 @@ export function registerElectronTools(server: Server, _telemetry: Telemetry): vo
             ([t, rv]: unknown[]) => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const d = (window as any).electron?.dialog;
-              if (d) {
-                const methodMap: Record<string, string> = {
-                  open: 'showOpenDialog',
-                  save: 'showSaveDialog',
-                  message: 'showMessageBox',
-                  question: 'showMessageBox',
-                };
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                d[methodMap[t as string]] = () => Promise.resolve(rv);
-              }
+              if (!d) throw new Error('window.electron.dialog is not exposed — this app may not expose dialog via contextBridge');
+              const methodMap: Record<string, string> = {
+                open: 'showOpenDialog',
+                save: 'showSaveDialog',
+                message: 'showMessageBox',
+                question: 'showMessageBox',
+              };
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              (d as any)[methodMap[t as string]] = () => Promise.resolve(rv);
             },
             [type, returnValue],
           );

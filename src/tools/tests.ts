@@ -42,13 +42,24 @@ function lastNLines(output: string, n: number): string {
   return lines.slice(-n).join('\n');
 }
 
-function runCommand(command: string, cwd: string, timeoutMs: number): Promise<RunResult> {
+function runCommand(command: string | string[], cwd: string, timeoutMs: number): Promise<RunResult> {
   return new Promise((resolve) => {
     const start = Date.now();
-    const [cmd, ...cmdArgs] = command.split(' ');
+
+    let cmd: string;
+    let cmdArgs: string[];
+    let useShell: boolean;
+    if (Array.isArray(command)) {
+      [cmd, ...cmdArgs] = command;
+      useShell = false;
+    } else {
+      [cmd, ...cmdArgs] = command.split(' ');
+      useShell = true;
+    }
+
     const chunks: string[] = [];
 
-    const child = spawn(cmd, cmdArgs, { cwd, shell: true });
+    const child = spawn(cmd, cmdArgs, { cwd, shell: useShell });
 
     child.stdout.on('data', (d: Buffer) => chunks.push(d.toString()));
     child.stderr.on('data', (d: Buffer) => chunks.push(d.toString()));
@@ -107,10 +118,10 @@ export function registerTestTools(server: Server, _telemetry: Telemetry): void {
     async (args) => {
       const { filePath, runner, cwd } = args as { filePath: string; runner: 'jest' | 'vitest' | 'playwright'; cwd?: string };
       try {
-        const commands = {
-          jest: `jest ${filePath}`,
-          vitest: `vitest run ${filePath}`,
-          playwright: `playwright test ${filePath}`,
+        const commands: Record<string, string[]> = {
+          jest: ['jest', filePath],
+          vitest: ['vitest', 'run', filePath],
+          playwright: ['playwright', 'test', filePath],
         };
         const result = await runCommand(commands[runner], cwd ?? process.cwd(), 60000);
         return jsonResult(result, result.exitCode !== 0);
@@ -131,9 +142,9 @@ export function registerTestTools(server: Server, _telemetry: Telemetry): void {
     async (args) => {
       const { pattern, runner, cwd } = args as { pattern: string; runner: 'jest' | 'vitest'; cwd?: string };
       try {
-        const commands = {
-          jest: `jest -t "${pattern}"`,
-          vitest: `vitest run -t "${pattern}"`,
+        const commands: Record<string, string[]> = {
+          jest: ['jest', '-t', pattern],
+          vitest: ['vitest', 'run', '-t', pattern],
         };
         const result = await runCommand(commands[runner], cwd ?? process.cwd(), 60000);
         return jsonResult(result, result.exitCode !== 0);
