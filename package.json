@@ -1,6 +1,6 @@
 {
   "name": "electromcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Connect Claude to any Electron app — testing, debugging, visual QA, and full automation",
   "type": "module",
   "main": "build/index.js",

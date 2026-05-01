@@ -249,6 +249,13 @@ Or via `package.json`:
 | `app_record_har` | Start HAR network recording. Relaunches the app with `recordHar` enabled and captures every HTTP request and response. |
 | `app_stop_har` | Flush and save the HAR file. Ends the session; call `app_launch` to reconnect. |
 
+### Video Recording
+
+| Tool | What It Does |
+|------|-------------|
+| `app_record_video` | Start `.webm` video recording of the app session. Relaunches with Playwright `recordVideo` enabled. Launch mode only. Accepts `outputDir`. |
+| `app_stop_video` | Flush and save the video file. Returns the `.webm` file path. Ends the session; call `app_launch` to reconnect. |
+
 ---
 
 ## The Recommended Flow
