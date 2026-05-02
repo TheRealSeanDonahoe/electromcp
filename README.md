@@ -1,47 +1,84 @@
 # ElectroMCP
 
-> Drive any Electron app from your AI. One install.
+> **Drive any Electron app from your AI. One install.**
 
-![ElectroMCP Hero](assets/electromcp-hero.png)
+![ElectroMCP demo](assets/demo-60s.gif)
 
 [![CI](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml/badge.svg)](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/electromcp.svg)](https://www.npmjs.com/package/electromcp)
 
 ---
 
-## What it is
+## What you can do Monday morning
 
-ElectroMCP is an MCP server that turns any Electron app into something your AI can use. Three modes in one install: attach to apps already running on your machine, drop in a pre-built recipe for popular ones, or build deep tooling for your own Electron app. 93 tools, four recipe packages, one config line.
+- **Bulk-invite a cohort to Slack and send welcome DMs** in 60 seconds — instead of 50 minutes of manual clicking
+- **Ship Friday-afternoon Electron features** without dread, because tests stop hanging on dialogs you forgot to mock
+- **Drive your already-running Slack / Discord / Notion / Linear / VS Code** from Claude or Cursor — no API tokens, no OAuth, no code changes to those apps
+- **Snapshot every screen of your app** with one prompt — instead of 30 manual screenshots
+- **Reproduce the IPC bug from yesterday's trace** by replaying the recorded sequence
+
+These aren't demos. They're the actual workflows ElectroMCP was built for.
+
+## Quick start (5 tools you'll use 80% of the time)
+
+```bash
+claude mcp add electromcp -- npx electromcp
+```
+
+Then in any AI conversation:
+
+| Tool | What it does | When to use it |
+|---|---|---|
+| `app_launch { stubMode: 'auto' }` | Zero-config launch + auto-stub every native dialog/menu/tray/notification | Start of every test session |
+| `app_attach_by_name { name: "Slack" }` | Connect to a running app over CDP | Power-user / consumer-app flows |
+| `app_vision_read` | Returns app summary + screenshot + a11y + main-state in **one** call | "What is my app showing right now?" |
+| `electron_main_state` | Full nervous system of your app (windows, IPC, menu, tray) in one call | Debugging or pre-flight |
+| `slack_bulk_invite { csvPath, channels }` | Onboard a cohort with welcome DMs | Mondays |
+
+That's the 80%. The other 88 tools are there when you need them.
+
+## Magic moments
+
+### "I forgot to mock that dialog"
+**Old way:** test hangs forever, you Ctrl-C, dig through stack trace, add `mockDialog`, re-run.
+**ElectroMCP:** `app_launch { stubMode: 'auto' }` — every native dialog / menu / tray / notification / `shell.openExternal` is stubbed at boot. Tests never hang again.
+
+### "Which workspace am I even in"
+**Old way:** open Slack, scroll the workspace switcher, count.
+**ElectroMCP:** prompt Claude with `slack_list_workspaces` — back in 200ms.
+
+### "Is my main process actually ready"
+**Old way:** add console.log, restart app, scroll terminal.
+**ElectroMCP:** `electron_main_state` returns BrowserWindows + ipcMain handlers + menu tree + Tray instances + locale + theme in one call.
+
+### "What did the AI just do to my Slack"
+**Old way:** scroll Slack manually, hope nothing weird happened.
+**ElectroMCP:** every recipe call writes to `~/.electromcp/audit.log` with timestamp, tool, args, return summary. Receipts.
 
 ## Three things in one MCP server
 
 1. **Automate any Electron app you didn't write**
-
-   - `app_attach_by_name` finds a running Electron process via `ps` (`Slack`, `Discord`, `Cursor`, …) and attaches over CDP — no changes to the target app.
-   - Multi-window, multi-instance, multi-session aware — `window_list`, `window_switch`, `app_partitions`, `partition_snapshot`.
-   - Accessibility tree first, raw CDP underneath. The same primitives that drive your own app drive theirs.
-
-   *BrowserView shim that Playwright structurally cannot match: `browserview_list`, `browserview_evaluate`, `browserview_screenshot` over raw CDP.*
+   - `app_attach_by_name` finds running Electron processes via `ps` (`Slack`, `Discord`, `Cursor`, `Notion`, `Linear`, …) and attaches over CDP
+   - Multi-window, multi-instance, multi-session aware
+   - BrowserView shim that Playwright structurally cannot match
 
 2. **Pre-built recipes for popular Electron apps**
-
-   - `@electromcp/recipes-slack`, `@electromcp/recipes-discord`, `@electromcp/recipes-notion`, `@electromcp/recipes-linear`. TradingView lands in v2.1; VSCode + Cursor in v2.2.
-   - Security model every recipe inherits: `auth_scope` allowlist (default empty), PII redaction default, append-only audit log at `~/.electromcp/audit.log`, readonly-by-default with explicit opt-in for write actions, token-leak regression test in CI.
+   - `@electromcp/recipes-slack`, `-discord`, `-notion`, `-linear` (TradingView lands in v1.1; VS Code + Cursor in v1.2)
+   - Security model every recipe inherits: `auth_scope` allowlist (default empty), PII redaction default, append-only audit log, readonly-by-default, token-leak regression test in CI
 
 3. **Deep dev tooling for your own Electron app**
-
-   - `electron_main_state` — one call returns BrowserWindows, ipcMain handlers, menu tree, Tray instances, app event log, locale, theme.
-   - Native shell auto-stub — `app_launch({ stubMode: 'auto' })` wires `electron_stub_dialog`, `electron_stub_menu`, `electron_stub_tray`, `electron_stub_notification`, `electron_stub_shell_open_external` at boot.
-   - IPC observability — `electron_ipc_listen` + `electron_ipc_traffic` record real bridge traffic; `electron_ipc_replay` reproduces prod bugs.
-   - Auto-update simulation, deep-link harness, perf gating, per-OS visual regression — `app_update_simulate`, `app_deeplink_fire`, `app_perf_assert`, `ui_screenshot_match`.
+   - `electron_main_state` — full nervous system in one call
+   - Native shell auto-stub at one toggle
+   - IPC observability (`listen`, `mock`, `replay`, `assert`)
+   - Auto-update simulation, deep-link harness, perf gating, per-OS visual regression
 
    *The testing surface area Tauri structurally cannot match.*
 
 ## Why now
 
-- MCP just hit critical mass — Claude Desktop, Cursor, Codex, Gemini, Copilot all speak it.
-- Tauri is taking marketing oxygen from Electron — the testability moat needs a flagship demonstration.
-- The recipe pattern is unclaimed — first mover wins the convention.
+- MCP just hit critical mass — Claude Desktop, Cursor, Codex, Gemini, Copilot all speak it
+- Tauri is taking marketing oxygen from Electron — the testability moat needs a flagship demonstration
+- The recipe pattern is unclaimed — first mover wins the convention
 
 ## Install
 
@@ -50,25 +87,6 @@ claude mcp add electromcp -- npx electromcp
 ```
 
 For Claude Desktop / Cursor / Windsurf / Copilot / Gemini configs, the command is the same (`npx electromcp`); only the config file path differs per AI tool.
-
-## Minimal usage
-
-Zero-config launch — drop into any Electron project, no `executablePath` needed:
-
-```
-app_launch  { stubMode: 'auto' }
-```
-
-ElectroMCP resolves the binary across 6 archetypes (raw dev / Forge / Forge 6 / electron-builder / electron-vite / Quasar), auto-stubs every native dialog/menu/tray/notification/shell.openExternal so your tests never hang on a forgotten mock, and gives you back a connected app.
-
-```
-ui_accessibility_snapshot                 # cheap structure
-ui_click          { text: "Sign in" }     # semantic locator, no CSS
-electron_main_state                       # full nervous system in one call
-electron_ipc_assert  { channel: "save", calledTimes: 1 }
-app_perf_assert  { metric: "startup", under: 1500 }
-ui_screenshot_match  { name: "settings" } # per-OS visual baseline
-```
 
 ---
 
