@@ -118,17 +118,31 @@ describe('CLI — runCli end-to-end', () => {
     expect(stdout.text).toMatch(/app_health/);
   });
 
-  test('app_health with empty args returns a structured response (no_connection in CLI mode)', async () => {
+  test('app_health with empty args returns success-shaped connected:false in CLI mode (exit 0)', async () => {
     const stdout = makeCapture();
     const stderr = makeCapture();
     const code = await runCli({ argv: ['app_health', '--json', '{}'], stdout, stderr });
-    // No live MCP server in this process → handler returns a not_connected
-    // ToolResult, which the CLI re-shapes to the canonical no_connection envelope.
+    // app_health REPORTS connection status — "not connected" is a valid answer,
+    // not an error. The CLI dispatcher special-cases this so it returns success
+    // with connected:false, exit 0. Other stateless tools that genuinely need a
+    // connection still get the no_connection error envelope.
+    expect(code).toBe(0);
+    const parsed = JSON.parse(stdout.text);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.data).toBeDefined();
+    expect(parsed.data.connected).toBe(false);
+    expect(parsed.data.reason).toBe('no_mcp_server_running');
+    expect(parsed.data.message).toMatch(/MCP/);
+  });
+
+  test('stateless tool other than app_health (e.g. electron_main_state) still returns no_connection error in CLI mode', async () => {
+    const stdout = makeCapture();
+    const stderr = makeCapture();
+    const code = await runCli({ argv: ['electron_main_state', '--json', '{}'], stdout, stderr });
     expect(code).toBe(1);
     const parsed = JSON.parse(stdout.text);
     expect(parsed.ok).toBe(false);
     expect(parsed.error).toBe('no_connection');
-    expect(parsed.message).toMatch(/MCP server/);
   });
 
   test('unknown tool name → exit 1 with structured error', async () => {

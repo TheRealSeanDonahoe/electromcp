@@ -1,8 +1,8 @@
 {
   "name": "@electromcp/recipes-slack",
   "version": "0.1.0",
-  "private": true,
   "description": "Slack recipe for ElectroMCP — read channels, send messages, search, react, list workspaces. Wraps every tool through the recipe-template security pipeline (auth_scope, readonly default, PII redaction, audit log, rate limit) and pins to validated selectors per Slack version (T7.2 Slack track).",
+  "publishConfig": { "access": "public" },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

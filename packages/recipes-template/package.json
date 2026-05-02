@@ -1,8 +1,8 @@
 {
   "name": "@electromcp/recipes-template",
   "version": "0.1.0",
-  "private": true,
   "description": "Reusable recipe template — wires auth_scope, PII redaction, audit log, readonly default, and version-pinned selectors (T7.1)",
+  "publishConfig": { "access": "public" },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

@@ -1,8 +1,8 @@
 {
   "name": "@electromcp/recipes-notion",
   "version": "0.1.0",
-  "private": true,
   "description": "ElectroMCP recipe for Notion — search, create page, update DB row, export DB, list workspaces (W7)",
+  "publishConfig": { "access": "public" },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

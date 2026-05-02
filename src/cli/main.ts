@@ -248,6 +248,20 @@ const NO_CONNECTION_PAYLOAD = {
     'CLI mode requires a running MCP server. This tool is stateful — use it via your MCP client (Claude Desktop / Cursor / etc.).',
 };
 
+// Special-case envelope for app_health when invoked from a fresh CLI process.
+// app_health's purpose is to REPORT connection status — including the case
+// "I am not connected". So in CLI mode (no live MCP-server-managed connection)
+// it returns success-shaped data with connected:false rather than an error.
+const APP_HEALTH_NO_CONNECTION_PAYLOAD = {
+  ok: true,
+  data: {
+    connected: false,
+    reason: 'no_mcp_server_running',
+    message:
+      'CLI mode runs in a fresh process — to ping a live MCP-driven Electron app, use app_health via your MCP client (Claude Desktop / Cursor / etc.)',
+  },
+};
+
 /**
  * Detect "no connection" failures from a tool result. A tool that genuinely
  * needs a connection but has none will return a ClassifiedError-shaped payload
@@ -414,6 +428,15 @@ export async function runCli(opts: RunCliOptions = {}): Promise<number> {
   }
 
   const extracted = extractResult(raw);
+
+  // Special case: app_health REPORTS connection status — "not connected" is a
+  // valid answer, not an error. Short-circuit no_connection results into a
+  // success envelope BEFORE the generic no_connection rewrite path. Other
+  // stateless tools that genuinely require a connection keep the error path.
+  if (toolName === 'app_health' && extracted.isError && isNoConnectionPayload(extracted.data)) {
+    stdout.write(JSON.stringify(APP_HEALTH_NO_CONNECTION_PAYLOAD) + '\n');
+    return 0;
+  }
 
   // Re-shape no_connection-style results into the canonical CLI envelope so
   // operators see a consistent error code regardless of which tool produced it.
