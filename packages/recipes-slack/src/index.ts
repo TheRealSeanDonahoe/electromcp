@@ -1,8 +1,9 @@
 // @electromcp/recipes-slack — T7.2 Slack track.
 //
-// Public surface: `createSlackRecipe(opts)` returns the four bound Slack
+// Public surface: `createSlackRecipe(opts)` returns the five bound Slack
 // tools, each pre-wired through the recipe-template security pipeline
-// (auth_scope → readonly check → handler → PII redact → audit log).
+// (defaultWorkspace inject → rate-limit → auth_scope → readonly check
+// → handler → PII redact → audit log).
 //
 // The recipe loads its selector catalog eagerly at construction, so a
 // `SelectorVersionMismatch` surfaces here (loud, at boot) rather than mid-
@@ -12,7 +13,11 @@
 
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { createRecipe, type Recipe } from '@electromcp/recipes-template';
+import {
+  createRecipe,
+  type Recipe,
+  type RateLimitConfig,
+} from '@electromcp/recipes-template';
 import type {
   AuthScope,
   SlackElectronApp,
@@ -29,6 +34,10 @@ import {
 } from './tools/send-message.js';
 import { slackSearch, type SlackSearchResult } from './tools/search.js';
 import { slackReact, type SlackReactResult } from './tools/react.js';
+import {
+  slackListWorkspaces,
+  type SlackListWorkspacesResult,
+} from './tools/list-workspaces.js';
 
 export type CreateSlackRecipeOptions = {
   /** Output of Slack's `app.getVersion()`, e.g. "4.39.0". */
@@ -44,6 +53,19 @@ export type CreateSlackRecipeOptions = {
    * holds the bundled `selectors.<version>.json` files.
    */
   selectorsDir?: string;
+  /**
+   * Default workspace identifier injected into every tool's `args.workspace`
+   * when the caller omits it. Lets multi-workspace operators stop threading
+   * workspace through every tool call. Forwarded to `recipe-template`'s
+   * `defaultWorkspace` config (Foundation 1).
+   */
+  defaultWorkspace?: string;
+  /**
+   * Per-recipe-instance token-bucket rate limit. Defaults to the
+   * recipe-template defaults (10 tokens/sec, bucket of 10). Forwarded
+   * to `recipe-template`'s `rateLimit` config (Foundation 2).
+   */
+  rateLimit?: RateLimitConfig;
 };
 
 export type SlackRecipe = {
@@ -52,25 +74,32 @@ export type SlackRecipe = {
     channel: string;
     limit?: number;
     since?: string;
+    workspace?: string;
     electronApp: SlackElectronApp;
   }): Promise<SlackReadChannelResult>;
   sendMessage(args: {
     channel: string;
     text: string;
     threadTs?: string;
+    workspace?: string;
     electronApp: SlackElectronApp;
   }): Promise<SlackSendMessageResult>;
   search(args: {
     query: string;
     channel?: string;
+    workspace?: string;
     electronApp: SlackElectronApp;
   }): Promise<SlackSearchResult>;
   react(args: {
     messageUrl: string;
     emoji: string;
     channel?: string;
+    workspace?: string;
     electronApp: SlackElectronApp;
   }): Promise<SlackReactResult>;
+  listWorkspaces(args: {
+    electronApp: SlackElectronApp;
+  }): Promise<SlackListWorkspacesResult>;
 };
 
 /**
@@ -94,6 +123,10 @@ export function createSlackRecipe(opts: CreateSlackRecipeOptions): SlackRecipe {
     scope: opts.scope,
     mode: opts.mode,
     pii: opts.pii,
+    ...(opts.defaultWorkspace !== undefined
+      ? { defaultWorkspace: opts.defaultWorkspace }
+      : {}),
+    ...(opts.rateLimit !== undefined ? { rateLimit: opts.rateLimit } : {}),
   });
 
   return {
@@ -102,6 +135,7 @@ export function createSlackRecipe(opts: CreateSlackRecipeOptions): SlackRecipe {
     sendMessage: (args) => slackSendMessage({ recipe, ...args }),
     search: (args) => slackSearch({ recipe, ...args }),
     react: (args) => slackReact({ recipe, ...args }),
+    listWorkspaces: (args) => slackListWorkspaces({ recipe, ...args }),
   };
 }
 
@@ -118,3 +152,7 @@ export type { SlackReadChannelResult } from './tools/read-channel.js';
 export type { SlackSendMessageResult } from './tools/send-message.js';
 export type { SlackSearchResult } from './tools/search.js';
 export type { SlackReactResult } from './tools/react.js';
+export type {
+  SlackListWorkspacesResult,
+  SlackWorkspaceInfo,
+} from './tools/list-workspaces.js';

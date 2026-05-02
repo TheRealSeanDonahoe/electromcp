@@ -13,7 +13,7 @@ describe('createSlackRecipe — selector loading', () => {
   beforeEach(() => { audit = withAuditLog(); });
   afterEach(() => { audit.cleanup(); });
 
-  test('loads bundled selectors.4.39.0.json and exposes 4 tools', () => {
+  test('loads bundled selectors.4.39.0.json and exposes 5 tools', () => {
     const slack = makeSlackRecipe();
     expect(slack.recipe.selectors.matchKind).toBe('exact');
     expect(slack.recipe.selectors.catalog.version).toBe('4.39.0');
@@ -35,11 +35,17 @@ describe('createSlackRecipe — selector loading', () => {
     ]) {
       expect(names).toContain(required);
     }
-    // All four bound tools surface as functions.
+    // The workspace_switcher selector lives in its own state — proves the
+    // multi-state catalog layout works for the new list-workspaces tool.
+    const switcherSels =
+      slack.recipe.selectors.catalog.states.workspace_switcher.selectors;
+    expect(switcherSels.map((s) => s.name)).toContain('workspace_switcher');
+    // All five bound tools surface as functions.
     expect(typeof slack.readChannel).toBe('function');
     expect(typeof slack.sendMessage).toBe('function');
     expect(typeof slack.search).toBe('function');
     expect(typeof slack.react).toBe('function');
+    expect(typeof slack.listWorkspaces).toBe('function');
   });
 
   test('unknown major version throws SelectorVersionMismatch at construction', () => {

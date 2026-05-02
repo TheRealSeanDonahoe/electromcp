@@ -7,7 +7,13 @@
 // Selector strategy: Notion ships fewer test attributes than Slack/Discord,
 // so primaries are role+name (a11y tree). CSS fallbacks shipped per name.
 
-import { createRecipe, type Recipe, type RecipeMode, type PiiPolicy } from '@electromcp/recipes-template';
+import {
+  createRecipe,
+  type Recipe,
+  type RecipeMode,
+  type PiiPolicy,
+  type RateLimitConfig,
+} from '@electromcp/recipes-template';
 import type { AuthScope } from './security-bridge.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -16,6 +22,7 @@ import { notionSearch } from './tools/search.js';
 import { notionCreatePage } from './tools/create-page.js';
 import { notionUpdateDbRow } from './tools/update-db-row.js';
 import { notionExportDb } from './tools/export-db.js';
+import { notionListWorkspaces } from './tools/list-workspaces.js';
 
 // At runtime this file lives in `dist/`; selectors live one level up alongside
 // the package root. Resolve relative to the file URL so this works in both
@@ -29,6 +36,17 @@ export type CreateNotionRecipeOpts = {
   scope: AuthScope;
   mode?: RecipeMode;
   pii?: PiiPolicy;
+  /**
+   * Default workspace identifier injected into `args.workspace` when a
+   * tool call omits it. Notion is heavily workspace-scoped, so most users
+   * will set this once at boot rather than thread it through every call.
+   */
+  defaultWorkspace?: string;
+  /**
+   * Per-recipe-instance token-bucket rate limit. Defaults to template's
+   * 10 tokens/sec, bucket of 10 if omitted.
+   */
+  rateLimit?: RateLimitConfig;
 };
 
 export type NotionRecipe = {
@@ -37,6 +55,7 @@ export type NotionRecipe = {
   createPage: typeof notionCreatePage;
   updateDbRow: typeof notionUpdateDbRow;
   exportDb: typeof notionExportDb;
+  listWorkspaces: typeof notionListWorkspaces;
 };
 
 export function createNotionRecipe(opts: CreateNotionRecipeOpts): NotionRecipe {
@@ -47,6 +66,10 @@ export function createNotionRecipe(opts: CreateNotionRecipeOpts): NotionRecipe {
     scope: opts.scope,
     mode: opts.mode,
     pii: opts.pii,
+    ...(opts.defaultWorkspace !== undefined
+      ? { defaultWorkspace: opts.defaultWorkspace }
+      : {}),
+    ...(opts.rateLimit !== undefined ? { rateLimit: opts.rateLimit } : {}),
   });
 
   return {
@@ -55,9 +78,16 @@ export function createNotionRecipe(opts: CreateNotionRecipeOpts): NotionRecipe {
     createPage: notionCreatePage,
     updateDbRow: notionUpdateDbRow,
     exportDb: notionExportDb,
+    listWorkspaces: notionListWorkspaces,
   };
 }
 
-export { notionSearch, notionCreatePage, notionUpdateDbRow, notionExportDb };
+export {
+  notionSearch,
+  notionCreatePage,
+  notionUpdateDbRow,
+  notionExportDb,
+  notionListWorkspaces,
+};
 export type { Recipe } from '@electromcp/recipes-template';
 export type { AuthScope } from './security-bridge.js';

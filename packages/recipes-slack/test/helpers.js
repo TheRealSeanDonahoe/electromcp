@@ -34,7 +34,8 @@ export function makeSelectorsDir() {
 
 /**
  * Build a SlackRecipe with sane test defaults. Pass `overrides` to bend the
- * mode / scope / pii / appVersion for negative-path tests.
+ * mode / scope / pii / appVersion / defaultWorkspace / rateLimit for
+ * negative-path tests.
  */
 export function makeSlackRecipe(overrides = {}) {
   const selectorsDir = overrides.selectorsDir ?? makeSelectorsDir();
@@ -46,19 +47,27 @@ export function makeSlackRecipe(overrides = {}) {
     mode: overrides.mode,
     pii: overrides.pii,
     selectorsDir,
+    ...(overrides.defaultWorkspace !== undefined
+      ? { defaultWorkspace: overrides.defaultWorkspace }
+      : {}),
+    ...(overrides.rateLimit !== undefined ? { rateLimit: overrides.rateLimit } : {}),
   });
 }
 
 /**
- * Build a SlackPage mock that records every call. `messageRows` and
- * `searchRows` seed the `$$eval` outputs so per-test we can shape what the
- * scrape returns without faking a DOM.
+ * Build a SlackPage mock that records every call. `messageRows`,
+ * `searchRows`, and `workspaceRows` seed the `$$eval` outputs so per-test we
+ * can shape what the scrape returns without faking a DOM.
  *
  * Each call appends to `mock.calls` so tests can assert ordering as well as
  * selector strings — order matters because it proves the recipe wired the
  * a11y-driver flow correctly (navigate → fill → click etc).
  */
-export function makePageMock({ messageRows = [], searchRows = [] } = {}) {
+export function makePageMock({
+  messageRows = [],
+  searchRows = [],
+  workspaceRows = [],
+} = {}) {
   const mock = { calls: [] };
   const record = (op, ...args) => mock.calls.push({ op, args });
 
@@ -77,11 +86,14 @@ export function makePageMock({ messageRows = [], searchRows = [] } = {}) {
     $$eval: async (sel, _fn, ..._args) => {
       record('$$eval', sel);
       // Route by the selector the tool asked for. Read-channel passes the
-      // message_feed_item selector; search passes search_message. We don't
+      // message_feed_item selector; search passes search_message;
+      // list-workspaces passes the workspace_switcher selector. We don't
       // execute the real `fn` because we have no DOM — the structured rows
       // the test seeded are the canonical answer.
       if (sel.includes('virtual-list-item')) return messageRows;
       if (sel.includes('search_message')) return searchRows;
+      if (sel.includes('workspace_switcher') || sel.includes('team_icon_'))
+        return workspaceRows;
       return [];
     },
     evaluate: async () => record('evaluate'),

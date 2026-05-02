@@ -54,6 +54,26 @@
           ]
         }
       ]
+    },
+    "workspace_picker": {
+      "selectors": [
+        {
+          "name": "workspace_switcher_button",
+          "priority": "role-name",
+          "value": "[role=\"button\"][aria-label*=\"Switch workspace\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "button[aria-label*=\"workspace\"]" }
+          ]
+        },
+        {
+          "name": "workspace_switcher_item",
+          "priority": "role-name",
+          "value": "[role=\"menuitem\"][aria-label*=\"workspace\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[role=\"menuitem\"][data-workspace-id]" }
+          ]
+        }
+      ]
     }
   }
 }

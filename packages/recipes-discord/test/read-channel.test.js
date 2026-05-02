@@ -7,7 +7,11 @@ import { makeTmp, makePage, FIXTURE_VERSION } from './_helpers.js';
 function makeRecipe(overrides = {}) {
   return createDiscordRecipe({
     appVersion: FIXTURE_VERSION,
-    scope: { allow: { channels: ['general', 'random'] } },
+    // `workspaces` axis is required now that Discord guilds forward as
+    // `args.workspace` for the scope check.
+    scope: {
+      allow: { workspaces: ['acme'], channels: ['general', 'random'] },
+    },
     ...overrides,
   });
 }

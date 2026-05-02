@@ -29,6 +29,12 @@ function defaultCatalog() {
           { name: 'commentInput', priority: 'role-name', value: '[data-placeholder*="comment"]', fallbackChain: [] },
         ],
       },
+      workspace: {
+        selectors: [
+          { name: 'team_switcher', priority: 'role-name', value: '[aria-label*="Switch team"]', fallbackChain: [] },
+          { name: 'team_item', priority: 'role-name', value: '[data-id^="team-"]', fallbackChain: [] },
+        ],
+      },
     },
   };
 }
@@ -54,11 +60,13 @@ export function cleanupTmp(dir) {
  * `plan` lets each test pre-program responses:
  *   {
  *     listItems: [{ id, title, status }, ...],   // for issueListItem.all()
+ *     teamItems: [{ id, name }, ...],            // for team_item.all()
  *   }
  */
 export function makeMockApp(plan = {}) {
   const calls = [];
   const listItems = plan.listItems ?? [];
+  const teamItems = plan.teamItems ?? [];
 
   function makeLocator(selector, source) {
     return {
@@ -68,20 +76,22 @@ export function makeMockApp(plan = {}) {
       async press(key) { calls.push({ op: 'press', selector, key }); },
       async textContent() {
         calls.push({ op: 'textContent', selector });
-        // If this locator was scoped from a list item, return that item's title.
+        // If this locator was scoped from a list item, return that item's title/name.
         if (source && source.title != null) return source.title;
+        if (source && source.name != null) return source.name;
         return null;
       },
       async getAttribute(name) {
         calls.push({ op: 'getAttribute', selector, name });
-        if (source && name === 'data-id' && source.id != null) {
-          return `issue-${source.id}`;
+        if (source && name === 'data-id') {
+          if (source.id != null && source.kind === 'team') return `team-${source.id}`;
+          if (source.id != null) return `issue-${source.id}`;
         }
         return null;
       },
       async all() {
         calls.push({ op: 'all', selector });
-        // Only the issueListItem selector returns a populated array.
+        // The issueListItem selector returns a populated array of issues.
         if (selector.startsWith('[data-id^="issue-"]')) {
           return listItems.map((item) =>
             ({
@@ -92,6 +102,14 @@ export function makeMockApp(plan = {}) {
                   ...makeLocator(child, { title: item.status }),
                 };
               },
+            }),
+          );
+        }
+        // The team_item selector returns the planted team list.
+        if (selector.startsWith('[data-id^="team-"]')) {
+          return teamItems.map((team) =>
+            ({
+              ...makeLocator(selector, { ...team, kind: 'team' }),
             }),
           );
         }

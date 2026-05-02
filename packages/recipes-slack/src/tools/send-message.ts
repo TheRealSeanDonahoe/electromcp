@@ -18,6 +18,11 @@ export type SlackSendMessageArgs = {
   text: string;
   /** Optional thread parent ts — focuses the thread reply pane first. */
   threadTs?: string;
+  /**
+   * Optional workspace identifier for assertScope. When omitted, the recipe-
+   * template's `defaultWorkspace` config (if set) is auto-injected upstream.
+   */
+  workspace?: string;
   electronApp: SlackElectronApp;
 };
 
@@ -29,12 +34,12 @@ export type SlackSendMessageResult = {
 export async function slackSendMessage(
   args: SlackSendMessageArgs,
 ): Promise<SlackSendMessageResult> {
-  const { recipe, channel, text, threadTs, electronApp } = args;
+  const { recipe, channel, text, threadTs, workspace, electronApp } = args;
 
   return recipe.runTool({
     name: 'slack_send_message',
     isWrite: true,
-    args: { channel, text, threadTs },
+    args: { channel, text, threadTs, workspace },
     handler: async () => {
       const page = await electronApp.firstWindow();
       await navigateToChannel(page, channel);

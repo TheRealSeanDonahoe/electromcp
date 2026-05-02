@@ -15,7 +15,7 @@ describe('createLinearRecipe selector loading', () => {
       expect(recipe.selectors.matchKind).toBe('exact');
       expect(recipe.selectors.catalog.version).toBe(FIXTURE_VERSION);
       expect(recipe.config.appName).toBe('linear');
-      // All 7 named selectors present.
+      // All 7 named default-state selectors present.
       const names = recipe.selectors.catalog.states.default.selectors.map((s) => s.name);
       expect(names).toEqual([
         'inboxButton',
@@ -26,6 +26,9 @@ describe('createLinearRecipe selector loading', () => {
         'statusPicker',
         'commentInput',
       ]);
+      // Plus the workspace-state selectors that back linear_list_teams.
+      const wsNames = recipe.selectors.catalog.states.workspace.selectors.map((s) => s.name);
+      expect(wsNames).toEqual(['team_switcher', 'team_item']);
     } finally {
       cleanupTmp(dir);
     }

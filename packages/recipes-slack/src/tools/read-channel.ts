@@ -22,6 +22,11 @@ export type SlackReadChannelArgs = {
   limit?: number;
   /** ISO timestamp lower bound — filters returned messages client-side. */
   since?: string;
+  /**
+   * Optional workspace identifier for assertScope. When omitted, the recipe-
+   * template's `defaultWorkspace` config (if set) is auto-injected upstream.
+   */
+  workspace?: string;
   electronApp: SlackElectronApp;
 };
 
@@ -32,12 +37,12 @@ export type SlackReadChannelResult = {
 export async function slackReadChannel(
   args: SlackReadChannelArgs,
 ): Promise<SlackReadChannelResult> {
-  const { recipe, channel, limit = 50, since, electronApp } = args;
+  const { recipe, channel, limit = 50, since, workspace, electronApp } = args;
 
   return recipe.runTool({
     name: 'slack_read_channel',
     isWrite: false,
-    args: { channel, limit, since },
+    args: { channel, limit, since, workspace },
     handler: async () => {
       const page = await electronApp.firstWindow();
       await navigateToChannel(page, recipe, channel);

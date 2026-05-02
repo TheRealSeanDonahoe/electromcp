@@ -51,6 +51,22 @@
           "fallbackChain": [
             { "priority": "css", "value": "input[placeholder*=\"Search\"]" }
           ]
+        },
+        {
+          "name": "serverSidebar",
+          "priority": "css",
+          "value": "[data-list-id=\"guildsnav\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "[role=\"tree\"][aria-label*=\"Servers\"]" }
+          ]
+        },
+        {
+          "name": "server_sidebar_item",
+          "priority": "css",
+          "value": "[class*=\"listItem\"][class*=\"guild\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "[role=\"treeitem\"][aria-label]" }
+          ]
         }
       ]
     }

@@ -10,6 +10,8 @@ export type DiscordSendArgs = {
   recipe: Recipe;
   channel: string;
   text: string;
+  /** Optional guild scope. If omitted, the recipe's `defaultWorkspace` (if any) is injected by `runTool`. */
+  guild?: string;
   electronApp: unknown;
 };
 
@@ -17,13 +19,20 @@ export async function discordSend(args: DiscordSendArgs): Promise<{
   channel: string;
   sent: true;
 }> {
-  const { recipe, channel, text, electronApp } = args;
+  const { recipe, channel, text, guild, electronApp } = args;
   const page = electronApp as DiscordPage;
 
   return recipe.runTool({
     name: 'discord_send',
     isWrite: true,
-    args: { channel, text },
+    // Forward `guild` as `workspace` for the scope check; only set the field
+    // if the caller actually supplied one so `defaultWorkspace` injection
+    // can fill the gap.
+    args: {
+      channel,
+      text,
+      ...(guild !== undefined ? { guild, workspace: guild } : {}),
+    },
     handler: async () => {
       const composerSel = findSelector(recipe, 'composer');
       await page.fill?.(composerSel, text);

@@ -2,14 +2,15 @@
   "name": "@electromcp/recipes-linear",
   "version": "0.1.0",
   "private": true,
-  "description": "Linear recipe — issue triage, create, move, and comment via the recipe template factory (W7).",
+  "description": "Linear recipe — issue triage, create, move, comment, and team listing via the recipe template factory (W7 + W8).",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "selectors.*.json"],
+  "files": ["dist", "selectors.*.json", "README.md", "CONTRIBUTING.md"],
   "scripts": {
     "build": "tsc",
-    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js"
+    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js",
+    "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
     "electromcp": "*",

@@ -101,6 +101,19 @@
           "fallbackChain": []
         }
       ]
+    },
+    "workspace_switcher": {
+      "selectors": [
+        {
+          "name": "workspace_switcher",
+          "priority": "data-qa",
+          "value": "[data-qa=\"workspace_switcher\"] [data-qa^=\"team_icon_\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=button[name*=\"Workspace switcher\"]" },
+            { "priority": "css", "value": "[aria-label*=\"Workspace switcher\"] button[aria-label]" }
+          ]
+        }
+      ]
     }
   }
 }

@@ -32,7 +32,9 @@ export async function discordReadChannel(args: DiscordReadChannelArgs): Promise<
   return recipe.runTool({
     name: 'discord_read_channel',
     isWrite: false,
-    args: { channel, guild, limit },
+    // Discord guilds map to the `workspace` axis on the auth scope check.
+    // We keep the original `guild` field on the args for audit clarity.
+    args: { channel, guild, limit, workspace: guild },
     handler: async () => {
       // Navigate by clicking the channel link.
       const channelSel = findSelector(recipe, 'channelLink');

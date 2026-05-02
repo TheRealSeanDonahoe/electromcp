@@ -28,10 +28,16 @@ export function withRealCatalog() {
 
 /**
  * Build a minimal page mock. Records every call into `log` so tests can
- * assert on selectors used. `messages` seeds what `$$('messageInFeed')`
- * returns (each entry becomes one element handle).
+ * assert on selectors used.
+ *
+ * - `messages` seeds what `$$('messageInFeed')` returns (each entry becomes
+ *   one element handle exposing `id` + textContent).
+ * - `selectorMap` is a generic override: `{ '<selector>': [{ attrs, text }, ...] }`.
+ *   Each entry's `attrs` map is queried by `getAttribute(name)` calls; `text`
+ *   is what `textContent()` returns. Useful for non-message selectors like
+ *   the server sidebar.
  */
-export function makePage({ messages = [] } = {}) {
+export function makePage({ messages = [], selectorMap = {} } = {}) {
   const log = [];
   return {
     log,
@@ -40,6 +46,12 @@ export function makePage({ messages = [] } = {}) {
     press: async (selector, key) => log.push(['press', selector, key]),
     $$: async (selector) => {
       log.push(['$$', selector]);
+      if (selectorMap[selector]) {
+        return selectorMap[selector].map((entry) => ({
+          getAttribute: async (name) => entry.attrs?.[name] ?? null,
+          textContent: async () => entry.text ?? null,
+        }));
+      }
       return messages.map((m) => ({
         getAttribute: async (name) => (name === 'id' ? m.id : null),
         textContent: async () => `${m.author}\n${m.body}`,

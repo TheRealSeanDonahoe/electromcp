@@ -61,6 +61,26 @@
           ]
         }
       ]
+    },
+    "workspace": {
+      "selectors": [
+        {
+          "name": "team_switcher",
+          "priority": "role-name",
+          "value": "[role=\"button\"][aria-label*=\"Switch team\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "button[data-testid=\"team-switcher\"]" }
+          ]
+        },
+        {
+          "name": "team_item",
+          "priority": "role-name",
+          "value": "[role=\"menuitem\"][data-id^=\"team-\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "li[data-id^=\"team-\"]" }
+          ]
+        }
+      ]
     }
   }
 }

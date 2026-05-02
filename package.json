@@ -10,7 +10,8 @@
     "./security/*": "./build/security/*.js"
   },
   "bin": {
-    "electromcp": "build/index.js"
+    "electromcp": "build/index.js",
+    "electromcp-cli": "build/cli/index.js"
   },
   "scripts": {
     "build": "tsc",

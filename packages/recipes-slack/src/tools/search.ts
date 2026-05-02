@@ -13,6 +13,12 @@ export type SlackSearchArgs = {
   query: string;
   /** Optional channel scope — used for assertScope check, not query syntax. */
   channel?: string;
+  /**
+   * Optional explicit workspace scope. Takes precedence over the
+   * recipe-template's `defaultWorkspace` and over the helper-derived fallback
+   * below. Useful for multi-workspace deployments to pin a specific tenant.
+   */
+  workspace?: string;
   electronApp: SlackElectronApp;
 };
 
@@ -22,17 +28,19 @@ export type SlackSearchResult = {
 };
 
 export async function slackSearch(args: SlackSearchArgs): Promise<SlackSearchResult> {
-  const { recipe, query, channel, electronApp } = args;
+  const { recipe, query, channel, workspace, electronApp } = args;
 
-  // Search is workspace-global: assertScope demands at least one target, so
-  // when no channel is pinned we synthesize one from the recipe's allowed
-  // workspaces. Empty scope still throws — that's the right answer.
-  const fallback = channel ? {} : defaultActionTarget(recipe);
+  // Search is workspace-global: assertScope demands at least one target. If
+  // the caller didn't pin a workspace OR a channel, fall back to the first
+  // allowed target (the recipe-template's defaultWorkspace, when present,
+  // will already have been injected by runTool — but this helper preserves
+  // pre-existing behaviour for recipes that don't configure a default).
+  const fallback = workspace || channel ? {} : defaultActionTarget(recipe);
 
   return recipe.runTool({
     name: 'slack_search',
     isWrite: false,
-    args: { query, channel, ...fallback },
+    args: { query, channel, workspace, ...fallback },
     handler: async () => {
       const page = await electronApp.firstWindow();
       await openSearch(page, recipe);

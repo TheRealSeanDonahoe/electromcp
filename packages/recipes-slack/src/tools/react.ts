@@ -18,6 +18,12 @@ export type SlackReactArgs = {
   emoji: string;
   /** Optional channel scope — used for assertScope check. */
   channel?: string;
+  /**
+   * Optional explicit workspace scope. Takes precedence over the
+   * recipe-template's `defaultWorkspace` and over the helper-derived
+   * fallback below. Useful for multi-workspace deployments.
+   */
+  workspace?: string;
   electronApp: SlackElectronApp;
 };
 
@@ -27,17 +33,19 @@ export type SlackReactResult = {
 };
 
 export async function slackReact(args: SlackReactArgs): Promise<SlackReactResult> {
-  const { recipe, messageUrl, emoji, channel, electronApp } = args;
+  const { recipe, messageUrl, emoji, channel, workspace, electronApp } = args;
 
-  // assertScope rejects empty action objects, so when the caller didn't
-  // pin a channel we fall back to the recipe's default workspace (first
-  // allowed). An empty scope still throws — which is the correct posture.
-  const fallback = channel ? {} : defaultActionTarget(recipe);
+  // assertScope rejects empty action objects. If the caller didn't pin a
+  // workspace OR channel, fall back to the recipe's first allowed target.
+  // (When recipe-template's `defaultWorkspace` is set, runTool will have
+  // already injected it — but this helper preserves the legacy behaviour
+  // for recipes that don't configure a default.)
+  const fallback = workspace || channel ? {} : defaultActionTarget(recipe);
 
   return recipe.runTool({
     name: 'slack_react',
     isWrite: true,
-    args: { messageUrl, emoji, channel, ...fallback },
+    args: { messageUrl, emoji, channel, workspace, ...fallback },
     handler: async () => {
       const page = await electronApp.firstWindow();
       await openMessage(page, messageUrl);
