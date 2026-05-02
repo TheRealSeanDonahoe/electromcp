@@ -1,0 +1,66 @@
+{
+  "version": "1.0.0",
+  "capturedAt": "2026-05-02T00:00:00.000Z",
+  "states": {
+    "default": {
+      "selectors": [
+        {
+          "name": "inboxButton",
+          "priority": "role-name",
+          "value": "[role=\"link\"][aria-label*=\"Inbox\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "a[href$=\"/inbox\"]" }
+          ]
+        },
+        {
+          "name": "newIssueButton",
+          "priority": "role-name",
+          "value": "[role=\"button\"][aria-label*=\"New issue\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "button[data-testid=\"new-issue\"]" }
+          ]
+        },
+        {
+          "name": "issueTitle",
+          "priority": "role-name",
+          "value": "[contenteditable=\"true\"][data-placeholder*=\"Issue title\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[placeholder*=\"Issue title\"]" }
+          ]
+        },
+        {
+          "name": "issueDescription",
+          "priority": "role-name",
+          "value": "[contenteditable=\"true\"][data-placeholder*=\"Add description\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[placeholder*=\"description\"]" }
+          ]
+        },
+        {
+          "name": "issueListItem",
+          "priority": "css",
+          "value": "[data-id^=\"issue-\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "[role=\"listitem\"][data-issue-id]" }
+          ]
+        },
+        {
+          "name": "statusPicker",
+          "priority": "role-name",
+          "value": "[role=\"button\"][aria-label*=\"Status\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "button[data-testid=\"status-picker\"]" }
+          ]
+        },
+        {
+          "name": "commentInput",
+          "priority": "role-name",
+          "value": "[contenteditable=\"true\"][data-placeholder*=\"comment\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[placeholder*=\"comment\"]" }
+          ]
+        }
+      ]
+    }
+  }
+}

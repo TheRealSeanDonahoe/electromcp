@@ -1,0 +1,20 @@
+{
+  "name": "@electromcp/recipes-discord",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Discord recipe — read channels, send messages, send DMs (W7)",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "selectors.*.json"],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js"
+  },
+  "peerDependencies": {
+    "electromcp": "*",
+    "@electromcp/recipes-template": "*",
+    "@electromcp/selector-tools": "*"
+  },
+  "license": "MIT"
+}

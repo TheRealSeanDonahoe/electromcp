@@ -1,0 +1,20 @@
+{
+  "name": "@electromcp/recipes-slack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Slack recipe for ElectroMCP — read channels, send messages, search, react. Wraps every tool through the recipe-template security pipeline (auth_scope, readonly default, PII redaction, audit log) and pins to validated selectors per Slack version (T7.2 Slack track).",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "selectors.*.json"],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js"
+  },
+  "peerDependencies": {
+    "electromcp": "*",
+    "@electromcp/recipes-template": "*",
+    "@electromcp/selector-tools": "*"
+  },
+  "license": "MIT"
+}

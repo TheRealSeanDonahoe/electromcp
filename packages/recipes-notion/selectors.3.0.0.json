@@ -1,0 +1,59 @@
+{
+  "version": "3.0.0",
+  "capturedAt": "2026-05-02T00:00:00.000Z",
+  "states": {
+    "default": {
+      "selectors": [
+        {
+          "name": "searchInput",
+          "priority": "role-name",
+          "value": "role=searchbox[name=\"Search\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[role=\"searchbox\"][placeholder*=\"Search\"]" },
+            { "priority": "css", "value": "[aria-label=\"Search\"]" }
+          ]
+        },
+        {
+          "name": "pageTitle",
+          "priority": "role-name",
+          "value": "role=textbox[name=\"Untitled\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[contenteditable=\"true\"][placeholder*=\"Untitled\"]" }
+          ]
+        },
+        {
+          "name": "pageContent",
+          "priority": "role-name",
+          "value": "role=textbox[name=\"Page content\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[contenteditable=\"true\"][data-block-id]" }
+          ]
+        },
+        {
+          "name": "databaseRow",
+          "priority": "role-name",
+          "value": "role=row",
+          "fallbackChain": [
+            { "priority": "css", "value": "[role=\"row\"]" }
+          ]
+        },
+        {
+          "name": "newPageButton",
+          "priority": "role-name",
+          "value": "role=button[name=\"New page\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[role=\"button\"][aria-label*=\"New page\"]" }
+          ]
+        },
+        {
+          "name": "sidebarItem",
+          "priority": "role-name",
+          "value": "role=treeitem",
+          "fallbackChain": [
+            { "priority": "css", "value": "[role=\"treeitem\"]" }
+          ]
+        }
+      ]
+    }
+  }
+}

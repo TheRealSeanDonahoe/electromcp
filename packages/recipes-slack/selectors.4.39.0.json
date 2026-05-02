@@ -1,0 +1,106 @@
+{
+  "version": "4.39.0",
+  "capturedAt": "2026-05-02T00:00:00.000Z",
+  "states": {
+    "workspace": {
+      "selectors": [
+        {
+          "name": "channel_list_item",
+          "priority": "data-qa",
+          "value": "[data-qa^=\"channel_sidebar_\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=treeitem" }
+          ]
+        },
+        {
+          "name": "message_feed_item",
+          "priority": "data-qa",
+          "value": "[data-qa=\"virtual-list-item\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=listitem" }
+          ]
+        },
+        {
+          "name": "message_content",
+          "priority": "data-qa",
+          "value": "[data-qa=\"message_content\"]",
+          "fallbackChain": []
+        },
+        {
+          "name": "message_sender",
+          "priority": "data-qa",
+          "value": "[data-qa=\"message_sender\"]",
+          "fallbackChain": []
+        },
+        {
+          "name": "message_timestamp",
+          "priority": "css",
+          "value": ".c-timestamp",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=link" }
+          ]
+        },
+        {
+          "name": "composer_input",
+          "priority": "data-qa",
+          "value": "[data-qa=\"texty_input\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=textbox" }
+          ]
+        },
+        {
+          "name": "composer_send",
+          "priority": "data-qa",
+          "value": "[data-qa=\"texty_send_button\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=button[name=\"Send now\"]" }
+          ]
+        },
+        {
+          "name": "search_button",
+          "priority": "role-name",
+          "value": "role=button[name=\"Search\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[data-qa=\"top_nav_search\"]" }
+          ]
+        },
+        {
+          "name": "search_input",
+          "priority": "data-qa",
+          "value": "[data-qa=\"search_input\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=textbox[name=\"Search\"]" }
+          ]
+        },
+        {
+          "name": "search_result_item",
+          "priority": "data-qa",
+          "value": "[data-qa=\"search_message\"]",
+          "fallbackChain": []
+        },
+        {
+          "name": "reaction_add_button",
+          "priority": "data-qa",
+          "value": "[data-qa=\"reaction_add\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=button[name=\"Add reaction\"]" }
+          ]
+        },
+        {
+          "name": "emoji_picker_search",
+          "priority": "data-qa",
+          "value": "[data-qa=\"emoji_picker_search_input\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "role=textbox[name=\"Search all emoji\"]" }
+          ]
+        },
+        {
+          "name": "emoji_picker_result",
+          "priority": "data-qa",
+          "value": "[data-qa=\"emoji_picker_emoji\"]",
+          "fallbackChain": []
+        }
+      ]
+    }
+  }
+}

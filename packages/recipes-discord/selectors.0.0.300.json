@@ -1,0 +1,58 @@
+{
+  "version": "0.0.300",
+  "capturedAt": "2026-05-02T00:00:00.000Z",
+  "states": {
+    "app": {
+      "selectors": [
+        {
+          "name": "composer",
+          "priority": "role-name",
+          "value": "[role=\"textbox\"][aria-label*=\"Message\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "div[contenteditable=\"true\"][data-slate-editor=\"true\"]" }
+          ]
+        },
+        {
+          "name": "sendButton",
+          "priority": "role-name",
+          "value": "[aria-label=\"Send Message\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "button[type=\"submit\"][class*=\"send-\"]" }
+          ]
+        },
+        {
+          "name": "channelLink",
+          "priority": "role-name",
+          "value": "[role=\"link\"][aria-label*=\"(channel)\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[class*=\"channel-\"][data-list-item-id]" }
+          ]
+        },
+        {
+          "name": "messageInFeed",
+          "priority": "css",
+          "value": "[id^=\"chat-messages-\"]",
+          "fallbackChain": [
+            { "priority": "role-name", "value": "[role=\"article\"][aria-roledescription=\"Message\"]" }
+          ]
+        },
+        {
+          "name": "dmListItem",
+          "priority": "role-name",
+          "value": "[role=\"link\"][aria-label*=\"DM\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "[data-list-item-id^=\"private-channels\"]" }
+          ]
+        },
+        {
+          "name": "searchInput",
+          "priority": "role-name",
+          "value": "[role=\"combobox\"][aria-label*=\"Search\"]",
+          "fallbackChain": [
+            { "priority": "css", "value": "input[placeholder*=\"Search\"]" }
+          ]
+        }
+      ]
+    }
+  }
+}
