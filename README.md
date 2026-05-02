@@ -1,300 +1,311 @@
 # ElectroMCP
 
-> An Electron · Playwright · MCP Server
+> The universal AI automation layer for Electron — the testing surface area Tauri structurally cannot match.
 
 ![ElectroMCP Hero](assets/electromcp-hero.png)
-
----
-
-# Your AI is flying blind inside your Electron app.
-
-Whether you're working with Claude, Gemini, Codex, Cursor, Windsurf, or GitHub Copilot — every time you want your AI to help with your UI, you're doing the same painful loop:
-
-Run the app. Screenshot it. Paste it in. Describe what's wrong. Wait. Get an answer. Make a change. Start over.
-
-You've become a human copy-paste machine. Manually bridging the gap between the most capable AI tools in history and the product you're building, one screenshot at a time.
-
-**ElectroMCP** removes you from that loop entirely.
-
-It's an MCP server. Connect it once to any MCP-compatible AI. Now your AI opens your app, takes its own screenshots, clicks through your flows, reads the console, runs your test suite, and comes back with a full report before you've even looked. Not a guess. A report — bugs, visual inconsistencies, broken interactions, console errors, the lot.
-
-The QA session that used to take you an hour? It's a ten-second conversation now.
-
-This isn't AI-assisted QA. This is AI-operated QA. There's a difference.
-
----
 
 [![CI](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml/badge.svg)](https://github.com/TheRealSeanDonahoe/electromcp/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/electromcp.svg)](https://www.npmjs.com/package/electromcp)
 
 ---
 
-## What This Looks Like In Practice
+## What it is
 
-You open your AI of choice. You say: *"Check my onboarding flow. Make sure every screen looks right and the button on step 3 works."*
+An MCP server that lets any MCP-speaking AI (Claude, Cursor, Codex, Gemini, Copilot) drive your Electron app: launch it, click through it, mock its native shells, observe its IPC, simulate its auto-updater, fire deep links into it, gate its perf, snapshot its visual baselines, attach to your real installed Slack, and run your test suite — without you screenshotting anything.
 
-Your AI launches the app, navigates every screen, takes screenshots, clicks the button, reads the result, and comes back with a full breakdown. You didn't paste a single screenshot. You didn't describe a single UI element. You just asked.
+v2.0 is not a thin wrapper. It's a 90+ tool surface that ships every primitive WDIO/Spectron/the other Electron MCPs missed — plus the four green-field harnesses (auto-update, deep-link, native shell auto-stub, IPC observability) that nobody had built before.
 
-That is what this tool does.
+The pitch is simple: Tauri wins on bundle size. Apple has not shipped a WKWebView WebDriver and likely never will. Electron's testing surface is its moat against Tauri — and ElectroMCP makes that moat AI-native.
 
 ---
 
 ## Install
 
-The core command is the same everywhere — `npx electromcp`. Only the config location differs by AI tool.
-
-### Claude Code (one command)
-
 ```bash
 claude mcp add electromcp -- npx electromcp
 ```
 
-### Claude Desktop
+For Claude Desktop / Cursor / Windsurf / Copilot / Gemini configs, see the v1 install snippets at the bottom of this README — the command is the same (`npx electromcp`), only the config file path differs per AI tool.
 
-Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows):
+## Minimal usage
 
-```json
-{
-  "mcpServers": {
-    "electromcp": {
-      "command": "npx",
-      "args": ["electromcp"]
-    }
-  }
-}
+Zero-config launch — drop into any Electron project, no `executablePath` needed:
+
+```
+app_launch  { stubMode: 'auto' }
 ```
 
-### Gemini CLI
+That's it. ElectroMCP resolves the binary across 6 archetypes (raw dev / Forge / Forge 6 / electron-builder / electron-vite / Quasar), auto-stubs every native dialog/menu/tray/notification/shell.openExternal so your tests never hang on a forgotten mock, and gives you back a connected app.
 
-Edit `~/.gemini/settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "electromcp": {
-      "command": "npx",
-      "args": ["electromcp"]
-    }
-  }
-}
 ```
-
-### Cursor
-
-Edit `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (project-level):
-
-```json
-{
-  "mcpServers": {
-    "electromcp": {
-      "command": "npx",
-      "args": ["electromcp"]
-    }
-  }
-}
+ui_accessibility_snapshot                 # cheap structure
+ui_click          { text: "Sign in" }     # semantic locator, no CSS
+electron_main_state                       # full nervous system in one call
+electron_ipc_assert  { channel: "save", calledTimes: 1 }
+app_perf_assert  { metric: "startup", under: 1500 }
+ui_screenshot_match  { name: "settings" } # per-OS visual baseline
 ```
-
-### Windsurf
-
-Edit `~/.codeium/windsurf/mcp_settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "electromcp": {
-      "command": "npx",
-      "args": ["electromcp"]
-    }
-  }
-}
-```
-
-### VS Code (GitHub Copilot)
-
-Edit `.vscode/mcp.json` in your project:
-
-```json
-{
-  "servers": {
-    "electromcp": {
-      "command": "npx",
-      "args": ["electromcp"]
-    }
-  }
-}
-```
-
-### Smithery (any AI)
-
-```bash
-npx @smithery/cli install electromcp
-```
-
-Smithery handles the config automatically for whichever AI tool you're using.
 
 ---
 
-## Connecting Your AI to Your App
+## Feature matrix
 
-### Launch from source
+| Capability | ElectroMCP v2.0 | Tauri | WDIO Electron | Spectron | kanishka MCP | halilural MCP |
+|---|---|---|---|---|---|---|
+| Zero-config launch (6 archetypes) | ✓ | — | partial (Forge/builder only) | — | — | — |
+| Native shell auto-stub (one toggle) | ✓ | — | — (per-call manual) | — | — | — |
+| Mock substrate (vitest-spy ergonomics) | ✓ | — | ✓ | — | — | — |
+| `electron_main_state` (one-call snapshot) | ✓ | — | — | partial | — | — |
+| IPC live observability (listen/traffic/replay) | ✓ | — | mock only | — | — | — |
+| Auto-update simulation (fake server + scenarios) | ✓ | — | — | — | — | — |
+| Deep-link harness (warm + cold start) | ✓ | — | — | — | — | — |
+| Perf gating + assertions | ✓ | — | — | — | — | — |
+| Visual regression (per-OS baselines + auto-mask) | ✓ | partial | — | — | — | partial |
+| Multi-session / partition introspection | ✓ | — | — | — | — | — |
+| BrowserView shim (raw CDP) | ✓ | n/a | — | — | — | — |
+| Process-name attach (`Slack`, `Discord`) | ✓ | — | — | — | — | — |
+| Recipe packages (Slack/Discord/Notion/Linear) | ✓ | — | — | — | — | — |
+| Security primitives (auth_scope + PII + audit + readonly) | ✓ | — | — | — | — | partial |
+| macOS testing | ✓ | broken (no WKWebView WebDriver) | ✓ | ✓ (archived) | ✓ | ✓ |
+| Codegen export | ✓ | — | — | — | ✓ | — |
 
-```
-app_launch  {
-  executablePath: "/path/to/electron",
-  args: ["/path/to/your-app"]
-}
-```
+---
 
-Full feature set: screenshots, accessibility tree, HAR recording, dialog stubs, everything.
+## Why not Tauri?
 
-### Attach to a running instance
+Tauri is a great choice for some apps. But the testing story is structurally broken in ways ElectroMCP exposes:
 
-```
-app_connect  { port: 9222 }
-```
+1. **No WKWebView WebDriver on macOS.** `tauri-driver` works on Windows and Linux. macOS testing is third-party hacks against Apple's closed-source webview. ElectroMCP runs the same way on every platform.
+2. **No main-process introspection.** Tauri's webview-only architecture means there is no equivalent to `electron_main_state` — no live BrowserWindow registry, no ipcMain handler list, no menu tree, no Tray instance dump. Your testing tool can only see what's inside the webview.
+3. **No native shell stub surface.** Tauri's native dialogs/menus/notifications are Rust-side. There's no construction-site interception model like ElectroMCP's `electron_stub_*`. Every native call hangs your test or hits the real OS.
 
-Add one line to `main.js` to enable the debug port:
-
-```js
-app.commandLine.appendSwitch('remote-debugging-port', '9222');
-```
-
-Or via `package.json`:
-
-```json
-{
-  "scripts": {
-    "start:debug": "electron . --remote-debugging-port=9222"
-  }
-}
-```
+If you stay on Electron, you keep the moat. ElectroMCP is the moat.
 
 ---
 
 ## Tools
 
-### App Lifecycle
-
-| Tool | What It Does |
-|------|-------------|
-| `app_launch` | Launch an Electron app via Playwright. Full fidelity: screenshots, HAR, dialog stubs. Accepts `executablePath`, `args`, `debugPort`, `harPath`. |
-| `app_connect` | Attach to a running app over CDP. Accepts `port` (default 9222) or a full `url`. |
+### App lifecycle (5)
+| Tool | Purpose |
+|---|---|
+| `app_launch` | Launch with zero-config archetype detection. Optional `stubMode: 'auto'`, `preset`, `instanceId`. |
+| `app_connect` | Attach to a running app on `port` or full `url`. |
 | `app_disconnect` | Disconnect without killing the app. |
-| `app_stop` | Shut down the app and disconnect. |
-| `app_health` | Ping the connection. If the page is dead, triggers automatic reconnect. |
+| `app_stop` | Shut down and disconnect. |
+| `app_health` | Ping; auto-reconnect if the page is dead. |
 
-### Visual Inspection
+### Visual + interaction (12)
+| Tool | Purpose |
+|---|---|
+| `ui_screenshot` | Full screenshot of the active window. |
+| `ui_accessibility_snapshot` | Full a11y tree — cheaper than a screenshot. |
+| `ui_get_dom` | Raw HTML of the page or an element. |
+| `ui_observe` | Visual state with context for AI reasoning. |
+| `ui_click` | Click by selector or visible text. |
+| `ui_click_text` | a11y-role+name first, text fallback — the semantic locator. |
+| `ui_fill` | Set an input value instantly. |
+| `ui_type` | Type character-by-character. |
+| `ui_press` | Press a keyboard chord. |
+| `ui_hover` | Hover (tooltips, hover states). |
+| `ui_scroll` | Scroll page or element in any direction. |
+| `ui_wait_for` | Wait for selector to appear / disappear / become visible. |
+| `ui_get_element` | Attributes, text, bbox, visibility, enabled state. |
+| `ui_act` | Returns a screenshot so the AI picks the next action. |
+| `ui_screenshot_match` | Per-OS visual baseline diff. Auto-masks titlebar / traffic lights. |
+| `app_screenshot_match_docker` | Optional Docker-normalized baseline (cross-platform-stable). |
 
-| Tool | What It Does |
-|------|-------------|
-| `ui_screenshot` | Take a full screenshot of the current window. |
-| `ui_accessibility_snapshot` | Return the full accessibility tree. Faster and cheaper than a screenshot. Use this first when you want to understand structure rather than visuals. |
-| `ui_get_dom` | Get the raw HTML of the page or a specific element. |
-| `ui_observe` | Capture the visual state for AI analysis. Returns the screenshot with context so the AI can reason about what it sees. |
+### Windows (3)
+| Tool | Purpose |
+|---|---|
+| `window_list` | Every open window: title, URL, dimensions, focus. |
+| `window_switch` | Switch by title substring or index. |
+| `window_get_by_title` | First window matching a title substring. |
 
-### Interaction
+### Debug (5)
+| Tool | Purpose |
+|---|---|
+| `app_console_logs` | Renderer console output since launch. |
+| `app_evaluate_renderer` | Run JS in the renderer; get the return. |
+| `app_evaluate_main` | Run JS in main. Gated by `ALLOW_MAIN_EVAL=1`. |
+| `app_crash_status` | Renderer crash check. |
+| `app_crash_reset` | Clear the crash flag. |
 
-| Tool | What It Does |
-|------|-------------|
-| `ui_click` | Click any element by selector or visible text. |
-| `ui_fill` | Fill an input field instantly (no typing delay). |
-| `ui_type` | Type text character by character. Useful when apps respond to keystrokes rather than final values. |
-| `ui_press` | Press a keyboard shortcut: `Enter`, `Escape`, `Ctrl+S`, `Cmd+K`, anything. |
-| `ui_hover` | Hover over an element to trigger tooltips or hover states. |
-| `ui_scroll` | Scroll the page or a specific element in any direction. |
-| `ui_wait_for` | Wait for a selector to appear, disappear, or become visible. |
-| `ui_get_element` | Get the attributes, text content, bounding box, visibility, and enabled state of an element. |
-| `ui_act` | Returns a screenshot so the AI can decide what to do next. You describe the goal, the AI figures out the selector. |
-
-### Debugging
-
-| Tool | What It Does |
-|------|-------------|
-| `app_console_logs` | Pull the console output from the renderer process. Everything `console.log`, `console.error`, and `console.warn` produced since launch. |
-| `app_evaluate_renderer` | Run any JavaScript in the renderer process and get the return value. Inspect live state, query the DOM, check variables. |
-| `app_evaluate_main` | Run JavaScript in the main process. Requires `ALLOW_MAIN_EVAL=1`. Intentionally gated. |
-| `app_crash_status` | Check whether the renderer has crashed. |
-| `app_crash_reset` | Clear the crash flag and continue. |
-
-### Test Runner
-
-| Tool | What It Does |
-|------|-------------|
-| `test_run` | Run any shell command and parse it as a test run: pass/fail counts, failure details, raw output. Works with Jest, Vitest, Playwright, Mocha, or anything that exits non-zero on failure. |
-| `test_run_file` | Run a specific test file. |
+### Test runner (4)
+| Tool | Purpose |
+|---|---|
+| `test_run` | Shell out to any test command, parse pass/fail. |
+| `test_run_file` | Run a single test file. |
 | `test_run_grep` | Run tests matching a name pattern. |
-| `test_get_results` | Return the parsed results from the last test run. |
+| `test_get_results` | Parsed results from the last run. |
 
-### Window Management
+### Recording + planning (5)
+| Tool | Purpose |
+|---|---|
+| `batch_run` | Plan a multi-step sequence; AI executes one tool at a time. |
+| `app_record_har` | Start HAR network recording. |
+| `app_stop_har` | Flush + save HAR. |
+| `app_record_video` | Start `.webm` video recording. |
+| `app_stop_video` | Flush + save video. |
 
-| Tool | What It Does |
-|------|-------------|
-| `window_list` | List every open window: title, URL, dimensions, focus state. |
-| `window_switch` | Switch to a window by title substring or index. |
-| `window_get_by_title` | Find the first window whose title contains a given string. |
+### Electron sugar (10)
+| Tool | Purpose |
+|---|---|
+| `electron_ipc_send` | Fire-and-forget IPC from renderer (contextBridge or nodeIntegration fallback). |
+| `electron_ipc_invoke_main` | Invoke an `ipcMain.handle` handler from MCP and capture the return. |
+| `electron_ipc_invoke_renderer` | Drive `ipcRenderer.invoke` and capture the return. |
+| `electron_main_state` | One-call structured snapshot: BrowserWindows, ipcMain handlers, menu tree, Tray instances, app event log, locale, theme, isReady. |
+| `electron_app_get_path` | `app.getPath(name)` — userData, logs, downloads, etc. |
+| `electron_app_get_metrics` | `getAppMetrics()` + `getProcessMemoryInfo()` per process. |
+| `electron_clipboard_read` | Read system clipboard. |
+| `electron_clipboard_write` | Write system clipboard. |
+| `electron_shell_open_external` | `shell.openExternal` with `stub: 'capture' \| 'noop' \| 'real'`. |
+| `electron_on_crash` | Wait for renderer crash or timeout. |
 
-### Electron-Specific
+### Native shell auto-stub (8)
+| Tool | Purpose |
+|---|---|
+| `electron_stub_dialog` | Stub native OS dialogs by type and matchers (title/buttons). |
+| `electron_stub_menu` | Capture `Menu.setApplicationMenu` / `buildFromTemplate` template tree. |
+| `menu_click` | Walk captured menu tree and synthesize a click on `"File > Save"`. |
+| `electron_stub_tray` | Capture every `new Tray()` instance + listeners. |
+| `tray_click` | Synthesize click / right-click / double-click on a captured Tray. |
+| `electron_stub_notification` | Intercept `new Notification()`; capture title/body/silent/icon. |
+| `notification_assert` | Assert against the captured notification registry. |
+| `electron_stub_shell_open_external` | Capture `shell.openExternal` URLs without spawning a browser. |
 
-| Tool | What It Does |
-|------|-------------|
-| `electron_ipc_send` | Send a message on any IPC channel via `ipcRenderer`. Works in launch and CDP modes. Tries `contextBridge` first, then `nodeIntegration` fallback. |
-| `electron_stub_dialog` | Stub native OS dialogs **before** the action that opens them. Native dialogs block Playwright, so stub them so flows don't hang. |
-| `electron_on_crash` | Wait for a renderer crash or timeout. Useful for crash-recovery testing. |
+`app_launch({ stubMode: 'auto' })` toggles all of the above with sane defaults at boot.
 
-### Network Recording
+### IPC observability (7)
+| Tool | Purpose |
+|---|---|
+| `electron_ipc_listen` | Start recording all `ipcMain.handle` / `ipcRenderer.send` traffic. |
+| `electron_ipc_traffic` | Return recorded events with timestamps + serialization diagnostics. |
+| `electron_ipc_mock` | Vitest-style handler mock — override `ipcMain.handle` returns. |
+| `electron_ipc_assert` | Pass/fail matcher: `{ channel, calledWith?, calledTimes? }`. |
+| `electron_ipc_replay` | Replay a recorded trace to reproduce a bug from prod. |
 
-| Tool | What It Does |
-|------|-------------|
-| `batch_run` | Plan a multi-step sequence. Returns an ordered list for the AI to execute one tool at a time. |
-| `app_record_har` | Start HAR network recording. Relaunches the app with `recordHar` enabled and captures every HTTP request and response. |
-| `app_stop_har` | Flush and save the HAR file. Ends the session; call `app_launch` to reconnect. |
+### Auto-update harness (5)
+| Tool | Purpose |
+|---|---|
+| `app_update_server_start` | Fake update server: serves `latest.yml` (electron-updater) and `RELEASES` (Squirrel.Windows). |
+| `app_update_server_stop` | Stop the fake server. |
+| `app_update_set_scenario` | Pre-arm: `available` / `downloading` / `downloaded` / `corrupt` / `signature_mismatch` / `partial_download` / `rollback`. |
+| `app_update_simulate` | Fire the armed scenario into the running app's electron-updater listeners. |
+| `app_update_assert_called` | Assert the updater hit your fake server with expected url/headers/channel/times. |
+| `app_squirrel_simulate` | Relaunch with `--squirrel-firstrun` / `install` / `update` / `uninstall` argv. |
 
-### Video Recording
+### Deep-link harness (5)
+| Tool | Purpose |
+|---|---|
+| `app_deeplink_register` | Work around `setAsDefaultProtocolClient` dev-mode broken-ness on macOS/Linux/Win. |
+| `app_deeplink_unregister` | Reverse the registration. |
+| `app_deeplink_fire` | Warm-start: inject via `app.emit('open-url')` / `'second-instance'`. |
+| `app_deeplink_simulate_cold_start` | Cold-start: relaunch with URL prepended to argv. |
+| `app_deeplink_assert` | Assert scheme/path/params were observed by the app. |
 
-| Tool | What It Does |
-|------|-------------|
-| `app_record_video` | Start `.webm` video recording of the app session. Relaunches with Playwright `recordVideo` enabled. Launch mode only. Accepts `outputDir`. |
-| `app_stop_video` | Flush and save the video file. Returns the `.webm` file path. Ends the session; call `app_launch` to reconnect. |
+### Perf (4)
+| Tool | Purpose |
+|---|---|
+| `app_perf_snapshot` | Startup time + per-process metrics + RSS/heap + recent FPS sample. |
+| `app_perf_trace_start` | Wraps `contentTracing.startRecording` with named scenarios. |
+| `app_perf_trace_stop` | Stop and return the trace JSON path. |
+| `app_perf_assert` | `expect(startup).toBeUnder(1500)`-style matcher with stable-baseline hashing. |
+
+### Multi-session (4)
+| Tool | Purpose |
+|---|---|
+| `app_partitions` | List named sessions with metadata. |
+| `partition_snapshot` | Cookies + localStorage + IndexedDB + serviceWorker registrations. |
+| `partition_assert_isolated` | Assert zero key overlap between two partitions. |
+| `partition_clear` | Bulk reset a partition. |
+
+### BrowserView + process attach (4)
+| Tool | Purpose |
+|---|---|
+| `browserview_list` | List BrowserViews via raw CDP (Playwright doesn't support them). |
+| `browserview_evaluate` | Run JS inside a BrowserView. |
+| `browserview_screenshot` | Screenshot a BrowserView. |
+| `app_attach_by_name` | Find a running Electron process via `ps` (`Slack`, `Discord`, …) and attach over CDP. |
+
+### Environment overrides (4)
+| Tool | Purpose |
+|---|---|
+| `app_set_geolocation` | Override geolocation. |
+| `app_set_locale` | Override locale. |
+| `app_set_timezone` | Override timezone. |
+| `app_set_color_scheme` | Override `prefers-color-scheme`. |
+| `app_network_emulate` | CDP `Network.emulateNetworkConditions`: offline / slow-3g / fast-3g / custom. |
+
+### Codegen export (3)
+| Tool | Purpose |
+|---|---|
+| `app_codegen_start` | Begin recording every tool call with its args. |
+| `app_codegen_stop` | Stop recording. |
+| `app_codegen_export` | Output as runnable Playwright `.spec.ts` or replayable MCP transcript. |
 
 ---
 
-## The Recommended Flow
+## Recipes
+
+ElectroMCP ships four recipe packages — each one attaches to your real installed Electron app and exposes a small, scoped, secure tool surface:
+
+- **`@electromcp/recipes-slack`** — `slack_read_channel`, `slack_send_message`, `slack_search`, `slack_react`
+- **`@electromcp/recipes-discord`** — `discord_read_channel`, `discord_send`, `discord_dm`
+- **`@electromcp/recipes-notion`** — `notion_search`, `notion_create_page`, `notion_update_db_row`, `notion_export_db`
+- **`@electromcp/recipes-linear`** — `linear_create_issue`, `linear_comment`, `linear_move_issue`, `linear_triage_inbox`
+
+### Security model (every recipe inherits)
+
+- **`auth_scope` allowlist** — explicit list of channels / workspaces / accounts the agent may touch. Default empty → no access until granted.
+- **PII redaction by default** — email / phone / credit-card patterns are scrubbed from returned text unless `pii: 'allow'` is set per-call.
+- **Append-only audit log** at `~/.electromcp/audit.log` — every recipe call writes `{ timestamp, tool, redacted args, return summary }`. You can review what the agent saw and sent.
+- **Read-only by default** — `mode: 'readonly'` ships on every recipe. Write actions (`*_send_*`, `*_post_*`, `*_create_*`) require explicit `mode: 'write'`.
+- **Token-leak assertion** — the test suite asserts no recipe tool ever returns a cookie / bearer / OAuth token. CI fails on regression.
+
+Selectors are pinned per app version via `@electromcp/selector-tools` (`capture`, `pin`, `validate`). When the target app upgrades, the recipe loads the closest matching selector file and warns on fallback. Auto-PR'd selector regen is aspirational; manual capture is the v2.0 path.
+
+---
+
+## Migration
+
+- **From WebdriverIO Electron service:** see [`docs/migration-from-wdio.md`](docs/migration-from-wdio.md).
+- **From Spectron** (archived Feb 2022): see [`docs/migration-from-spectron.md`](docs/migration-from-spectron.md).
+
+---
+
+## Recommended flow
 
 ```
-1. app_health                 confirm the connection is alive
-2. ui_accessibility_snapshot  understand what's on screen (no image cost)
-3. ui_screenshot              capture the visual state (only when layout matters)
-4. ui_click / ui_fill / ...   interact with the app
-5. ui_accessibility_snapshot  verify the result
+1. app_health                 confirm connection
+2. ui_accessibility_snapshot  cheap structure
+3. ui_screenshot              only if visuals matter
+4. ui_click / ui_fill / ...   interact
+5. electron_main_state        verify main-side state
 ```
 
 For debugging:
-
 ```
-1. app_console_logs           what did the renderer actually log?
-2. app_evaluate_renderer      inspect live DOM, variables, state
-3. app_evaluate_main          check main process (needs ALLOW_MAIN_EVAL=1)
+1. app_console_logs           renderer output
+2. app_evaluate_renderer      live DOM / variables
+3. electron_ipc_traffic       what crossed the bridge
 ```
 
 ---
 
-## Environment Variables
+## Environment variables
 
 | Variable | Default | Description |
-|----------|---------|-------------|
-| `ALLOW_MAIN_EVAL` | unset | Set to `1` to enable `app_evaluate_main` |
+|---|---|---|
+| `ALLOW_MAIN_EVAL` | unset | Set to `1` to enable `app_evaluate_main`. |
 
 ---
 
-## Limitations Worth Knowing
+## Limitations
 
-**`electron_ipc_send`** sends from the renderer. If your app uses `contextIsolation: true` without a contextBridge-exposed `ipcRenderer` and without `nodeIntegration: true`, the call fails with a clear error.
-
-**HAR recording** requires launch mode. It cannot be added to an existing CDP session.
-
-**`app_evaluate_main`** is launch mode only and requires `ALLOW_MAIN_EVAL=1`.
-
-**Headless mode** is not officially supported by Electron. On Linux CI: `xvfb-run npm test`.
+- **`electron_ipc_send`** sends from the renderer. If your app uses `contextIsolation: true` without a contextBridge-exposed `ipcRenderer` and without `nodeIntegration: true`, the call fails with a clear error.
+- **HAR / video recording** require launch mode (cannot be added to an existing CDP session).
+- **`app_evaluate_main`** is launch mode only and requires `ALLOW_MAIN_EVAL=1`.
+- **Headless** is not officially supported by Electron. On Linux CI: `xvfb-run npm test` (ElectroMCP auto-detects + auto-launches xvfb when DISPLAY is unset).
 
 ---
 
@@ -306,12 +317,14 @@ cd electromcp
 npm install
 npm run build    # tsc -> build/
 npm run dev      # tsx src/index.ts
-npm test         # builds + runs 8 integration tests against a real Electron window
+npm test         # full suite
 ```
 
-On Linux: `xvfb-run npm test`
-
 ---
+
+## Contributing
+
+Recipe selectors break weekly. PRs against `packages/recipes-*/selectors.<version>.json` auto-merge if CI is green. Each recipe has a `CONTRIBUTING.md` with the selector-regen flow.
 
 ## License
 

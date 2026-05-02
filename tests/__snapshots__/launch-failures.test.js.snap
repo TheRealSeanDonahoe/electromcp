@@ -10,9 +10,9 @@ Resolution attempts:
      Forge 6 build artifact file does not exist
   3. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  4. [electron-vite] NO_BUILDER_CONFIG
+  4. [electron-vite] NO_VITE_CONFIG
      no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
-  5. [quasar] NO_BUILDER_CONFIG
+  5. [quasar] NO_QUASAR_CONFIG
      no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
   6. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
@@ -34,9 +34,9 @@ Resolution attempts:
      Forge 6 build artifact file does not exist
   3. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  4. [electron-vite] NO_BUILDER_CONFIG
+  4. [electron-vite] NO_VITE_CONFIG
      no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
-  5. [quasar] NO_BUILDER_CONFIG
+  5. [quasar] NO_QUASAR_CONFIG
      no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
   6. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
@@ -56,7 +56,7 @@ Resolution attempts:
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  3. [electron-vite] NO_BUILDER_CONFIG
+  3. [electron-vite] NO_VITE_CONFIG
      no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
   4. [quasar] FILE_NOT_FOUND <TMP>/dist/electron-bundle/<PLATFORM>/MyQuasarApp.app/Contents/MacOS/MyQuasarApp
      Quasar electron-bundle artifact file does not exist
@@ -78,9 +78,9 @@ Resolution attempts:
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] FILE_NOT_FOUND <TMP>/dist/mac-arm64/MyBuilderApp.app/Contents/MacOS/MyBuilderApp
      electron-builder artifact file does not exist
-  3. [electron-vite] NO_BUILDER_CONFIG
+  3. [electron-vite] NO_VITE_CONFIG
      no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
-  4. [quasar] NO_BUILDER_CONFIG
+  4. [quasar] NO_QUASAR_CONFIG
      no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
   5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
@@ -102,7 +102,7 @@ Resolution attempts:
      no electron-builder dep, build field, or electron-builder config file
   3. [electron-vite] FILE_NOT_FOUND <TMP>/out/arm64/my-vite-app.app/Contents/MacOS/my-vite-app
      electron-vite artifact file does not exist
-  4. [quasar] NO_BUILDER_CONFIG
+  4. [quasar] NO_QUASAR_CONFIG
      no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
   5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
@@ -136,9 +136,9 @@ Resolution attempts:
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  3. [electron-vite] NO_BUILDER_CONFIG
+  3. [electron-vite] NO_VITE_CONFIG
      no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
-  4. [quasar] NO_BUILDER_CONFIG
+  4. [quasar] NO_QUASAR_CONFIG
      no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
   5. [raw-dev] NO_ELECTRON_BIN <TMP>/node_modules/.bin/electron
      node_modules/.bin/electron not usable: file does not exist
@@ -158,9 +158,9 @@ Resolution attempts:
      no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
   2. [electron-builder] NO_BUILDER_CONFIG
      no electron-builder dep, build field, or electron-builder config file
-  3. [electron-vite] NO_BUILDER_CONFIG
+  3. [electron-vite] NO_VITE_CONFIG
      no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
-  4. [quasar] NO_BUILDER_CONFIG
+  4. [quasar] NO_QUASAR_CONFIG
      no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
   5. [package.json#main] MAIN_FILE_NOT_FOUND <TMP>/src/does-not-exist.js
      package.json#main = "src/does-not-exist.js" but file does not exist

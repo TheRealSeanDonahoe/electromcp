@@ -54,12 +54,14 @@ export function registerElectronTools(server: Server, _telemetry: Telemetry): vo
   // match by title regex and/or button content. Adding `responses` registers
   // multiple matchers in one call.
   //
-  // Matcher router state lives on globalThis in the Electron main process
-  // under `__electromcp_dialog_router__`. The router is installed exactly
-  // once per dialog method; subsequent stub calls only push entries onto the
-  // matcher list. This mirrors substrate.installSpy() semantics inline (we
-  // can't load the compiled build/mock/* into main due to require(esm)
-  // limits — see tests/mock/electron-smoke.test.js).
+  // Implementation note: this tool serializes the matcher list and dispatches
+  // it into the main process via electronApp.evaluate (see the handler body
+  // below). The main-process side installs a per-method router (lazily,
+  // idempotently) under a globalThis key and appends the new pairs to its
+  // matcher list. The matcher state lives entirely inside Electron main; this
+  // host-side tool only marshals the request — it does not own router state.
+  // We can't load the compiled build/mock/* into main due to require(esm)
+  // limits, so the router is inlined into the eval body.
   // -------------------------------------------------------------------------
 
   // Match descriptor — used by both single-stub and `responses` form.

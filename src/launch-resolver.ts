@@ -507,7 +507,7 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
   } else {
     attempts.push({
       step: 'electron-vite',
-      reason: 'NO_BUILDER_CONFIG',
+      reason: 'NO_VITE_CONFIG',
       detail: 'no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}',
     });
   }
@@ -541,7 +541,7 @@ export async function resolveExecutablePath(opts: ResolveOptions = {}): Promise<
   } else {
     attempts.push({
       step: 'quasar',
-      reason: 'NO_BUILDER_CONFIG',
+      reason: 'NO_QUASAR_CONFIG',
       detail: 'no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}',
     });
   }

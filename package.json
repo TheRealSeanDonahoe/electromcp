@@ -1,7 +1,7 @@
 {
   "name": "electromcp",
-  "version": "1.2.0",
-  "description": "Connect Claude to any Electron app — testing, debugging, visual QA, and full automation",
+  "version": "2.0.0",
+  "description": "v2.0 — the universal AI automation layer for Electron. Zero-config launch, native shell auto-stub, IPC observability, auto-update + deep-link harness, perf + visual regression, Slack/Discord/Notion/Linear recipes.",
   "type": "module",
   "main": "build/index.js",
   "bin": {

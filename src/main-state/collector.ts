@@ -407,13 +407,35 @@ export async function collectMainState(
       }
 
       // ---------------------------------------------------------------------
-      // Trays — refresh title/toolTip from live registry stash.
+      // Trays — merge T3.2 boot-time registry (catches Tray instances created
+      // before this collector hooked in) with our own constructor-spy stash.
+      // T3.2 stores instances at globalThis.__electromcpStubs.tray.instances
+      // with { id, tooltip, instance } fields; refresh title via getTitle().
       // ---------------------------------------------------------------------
-      const trays = state.trayRegistry.map((t) => ({
-        id: t.id,
-        title: t.title,
-        toolTip: t.toolTip,
-      }));
+      const trays: Array<{ id: number; title: string; toolTip: string }> = [];
+      const seenIds = new Set<number>();
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const t32Registry = (g.__electromcpStubs?.tray?.instances ?? []) as Array<{
+          id: number;
+          tooltip: string | null;
+          destroyed: boolean;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          instance: any;
+        }>;
+        for (const r of t32Registry) {
+          if (r.destroyed) continue;
+          const title = typeof r.instance?.getTitle === 'function' ? r.instance.getTitle() : '';
+          trays.push({ id: r.id, title, toolTip: r.tooltip ?? '' });
+          seenIds.add(r.id);
+        }
+      } catch {
+        // T3.2 registry not present — fall through to legacy stash.
+      }
+      for (const t of state.trayRegistry) {
+        if (seenIds.has(t.id)) continue;
+        trays.push({ id: t.id, title: t.title, toolTip: t.toolTip });
+      }
 
       // ---------------------------------------------------------------------
       // Recent events (last N from ring)

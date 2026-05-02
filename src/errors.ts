@@ -70,6 +70,8 @@ export class ClassifiedError extends Error {
  * - IS_DIRECTORY          — path resolved to a directory where a file was required
  * - NO_FORGE_CONFIG       — no @electron-forge/* deps and no forge.config.{js,ts,mjs,cjs}
  * - NO_BUILDER_CONFIG     — no electron-builder dep / build field / electron-builder.{yml,json,...}
+ * - NO_VITE_CONFIG        — no electron-vite dep and no electron.vite.config.{js,ts,mjs,cjs}
+ * - NO_QUASAR_CONFIG      — no @quasar/app-{vite,webpack} dep and no quasar.config.{js,ts,cjs,mjs}
  * - NO_PACKAGE_MAIN       — package.json present but no `main` field and main.js does not exist
  * - MAIN_FILE_NOT_FOUND   — package.json#main set but the referenced file does not exist
  * - NO_PACKAGE_JSON       — no package.json found at the resolution root
@@ -82,6 +84,8 @@ export type LaunchAttemptReason =
   | 'IS_DIRECTORY'
   | 'NO_FORGE_CONFIG'
   | 'NO_BUILDER_CONFIG'
+  | 'NO_VITE_CONFIG'
+  | 'NO_QUASAR_CONFIG'
   | 'NO_PACKAGE_MAIN'
   | 'MAIN_FILE_NOT_FOUND'
   | 'NO_PACKAGE_JSON'
