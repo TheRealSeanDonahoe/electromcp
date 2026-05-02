@@ -11,7 +11,7 @@
 
 ## What it is
 
-ElectroMCP is an MCP server that turns any Electron app into something your AI can use. Three modes in one install: attach to apps already running on your machine, drop in a pre-built recipe for popular ones, or build deep tooling for your own Electron app. 89 tools, four recipe packages, one config line.
+ElectroMCP is an MCP server that turns any Electron app into something your AI can use. Three modes in one install: attach to apps already running on your machine, drop in a pre-built recipe for popular ones, or build deep tooling for your own Electron app. 93 tools, four recipe packages, one config line.
 
 ## Three things in one MCP server
 
@@ -89,9 +89,11 @@ ui_screenshot_match  { name: "settings" } # per-OS visual baseline
 | BrowserView shim (raw CDP) | ✓ | n/a | — | — | — | — |
 | Process-name attach (`Slack`, `Discord`) | ✓ | — | — | — | — | — |
 | Recipe packages (Slack/Discord/Notion/Linear) | ✓ | — | — | — | — | — |
-| Security primitives (auth_scope + PII + audit + readonly) | ✓ | — | — | — | — | partial |
+| Security primitives (auth_scope + PII + audit + readonly) — recipes only [^sec] | ✓ | — | — | — | — | partial |
 | macOS testing | ✓ | broken (no WKWebView WebDriver) | ✓ | ✓ (archived) | ✓ | ✓ |
 | Codegen export | ✓ | — | — | — | ✓ | — |
+
+[^sec]: Core tools do not auto-enforce auth_scope / PII redaction / audit log / readonly mode. These primitives are exposed via the `electromcp/security` subpath export and are wired automatically into every recipe via `@electromcp/recipes-template`. To apply them to core tool outputs, redact in your AI prompt or call `redactObject` in user-side post-processing.
 
 ---
 
@@ -328,6 +330,7 @@ For debugging:
 
 Surfaced honestly so you know what you're buying. Several of these are tracked for v2.1.
 
+- **PII redaction is recipe-side only.** Core tools (`ui_accessibility_snapshot`, `electron_main_state`, `electron_ipc_traffic`, etc.) return raw text and state. If your app's accessibility tree, IPC traffic, or main-state contains emails / phone numbers / tokens / credit-card patterns, those will surface unredacted in tool returns. Recipe packages (`@electromcp/recipes-*`) auto-redact via the recipe template. For core tools, redact in your AI prompt or call `redactObject` from `electromcp/security` in user-side post-processing.
 - **`electron_ipc_send`** sends from the renderer. If your app uses `contextIsolation: true` without a contextBridge-exposed `ipcRenderer` and without `nodeIntegration: true`, the call fails with a clear error.
 - **`electron_ipc_listen` is not "everything that crosses the bridge"**. Renderer → main `ipcRenderer.send` traffic is only observable when the app actually registered an `ipcMain.on` handler for that channel; sends to channels with no handler are silently dropped by Electron itself and we cannot see them. **Main → renderer `webContents.send` is not observed at all** in v2.0 — Electron offers no public hook in the main process to intercept outgoing sends without monkey-patching every `webContents` instance. Tracked for v2.1.
 - **`app_update_assert_called` blockmap is not real electron-builder wire format.** The fake update server emits an uncompressed JSON description of block hashes, not the actual `.blockmap` binary format. Strict real electron-updater clients will reject it. The harness is sufficient for testing your app's update *event handlers*; it is not a full blockmap fuzzer. Tracked for v2.1.

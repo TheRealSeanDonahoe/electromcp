@@ -8,7 +8,7 @@ Engineering plan, not marketing. Updated 2026-05-02.
 
 | | |
 |---|---|
-| Tools | 89 MCP tools across lifecycle, UI, debug, IPC, harness, perf, recipes |
+| Tools | 93 MCP tools across lifecycle, UI, debug, IPC, harness, perf, recipes |
 | Recipes | 4 packages — `slack`, `discord`, `notion`, `linear` |
 | Tests | 527 passing, full suite green |
 | Acceptance | All 6 brief criteria met (parity, moats, spike outcome, recipes, archetypes, security) |
