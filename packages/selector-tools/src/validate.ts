@@ -9,6 +9,15 @@
 //   2. selectors.<major>.<minor>.x.json
 //   3. selectors.<major>.x.x.json
 //   4. throw SelectorVersionMismatch with full attempt list
+//
+// Sunset enforcement (gemini audit follow-up, 2026-05-02): the brief calls
+// for a >30-day deprecation prompt when selectors haven't been refreshed.
+// We compare `catalog.capturedAt` (set by capture.ts at capture time) against
+// `Date.now()` and emit a structured `staleWarning` in the LoadedSelectors
+// return value, plus a console.warn unless suppressed. After >90 days the
+// warning escalates to severity 'deprecated' and recipe authors should
+// publish a new version with `deprecated` set in package.json. The recipe
+// template surfaces both severities to callers via `recipe.selectors.staleWarning`.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -36,6 +45,27 @@ export type LoadSelectorsOptions = {
   packageDir: string;
   /** Running app version (e.g. "4.39.2"). */
   appVersion: string;
+  /**
+   * Days after which a catalog is considered stale. Default 30 (per brief
+   * sunset criteria). Set 0 to disable the check.
+   */
+  staleWarningDays?: number;
+  /**
+   * Days after which a catalog is considered deprecated. Default 90.
+   * Catalogs older than this trip the higher-severity warning.
+   */
+  deprecatedAfterDays?: number;
+  /** Suppress the console.warn side effect. The structured warning is still returned. */
+  silentStaleWarning?: boolean;
+  /** Override "now" — exposed for tests. */
+  now?: () => number;
+};
+
+export type StaleWarning = {
+  severity: 'stale' | 'deprecated';
+  ageDays: number;
+  capturedAt: string;
+  message: string;
 };
 
 export type LoadedSelectors = {
@@ -44,6 +74,12 @@ export type LoadedSelectors = {
   resolvedPath: string;
   /** Which strategy matched (`exact`, `minor`, or `major`). */
   matchKind: 'exact' | 'minor' | 'major';
+  /**
+   * Set when the catalog's `capturedAt` exceeds the stale threshold.
+   * Recipe authors / consumers should treat 'deprecated' as a hard prompt
+   * to upgrade. `undefined` means the catalog is fresh.
+   */
+  staleWarning?: StaleWarning;
 };
 
 /**
@@ -74,9 +110,39 @@ export function loadSelectors(opts: LoadSelectorsOptions): LoadedSelectors {
     if (fs.existsSync(p)) {
       const raw = fs.readFileSync(p, 'utf8');
       const catalog = JSON.parse(raw) as SelectorCatalog;
-      return { catalog, resolvedPath: p, matchKind: kind };
+      const staleWarning = checkStaleness(catalog, opts);
+      if (staleWarning && !opts.silentStaleWarning) {
+        // eslint-disable-next-line no-console
+        console.warn(`[selector-tools] ${staleWarning.message}`);
+      }
+      return { catalog, resolvedPath: p, matchKind: kind, staleWarning };
     }
   }
 
   throw new SelectorVersionMismatch(appVersion, attempts.map((a) => a.p));
+}
+
+const DEFAULT_STALE_DAYS = 30;
+const DEFAULT_DEPRECATED_DAYS = 90;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function checkStaleness(
+  catalog: SelectorCatalog,
+  opts: LoadSelectorsOptions,
+): StaleWarning | undefined {
+  const staleDays = opts.staleWarningDays ?? DEFAULT_STALE_DAYS;
+  if (staleDays <= 0) return undefined;
+  const deprecatedDays = opts.deprecatedAfterDays ?? DEFAULT_DEPRECATED_DAYS;
+  if (!catalog.capturedAt) return undefined;
+  const captured = Date.parse(catalog.capturedAt);
+  if (Number.isNaN(captured)) return undefined;
+  const now = (opts.now ?? Date.now)();
+  const ageDays = Math.floor((now - captured) / MS_PER_DAY);
+  if (ageDays < staleDays) return undefined;
+  const severity: StaleWarning['severity'] = ageDays >= deprecatedDays ? 'deprecated' : 'stale';
+  const message =
+    severity === 'deprecated'
+      ? `Selector catalog for "${catalog.version}" is ${ageDays} days old (deprecated >${deprecatedDays}d). Publish an updated catalog or mark this recipe package deprecated on npm.`
+      : `Selector catalog for "${catalog.version}" is ${ageDays} days old (>${staleDays}d). Run the selector regen flow described in the recipe package's CONTRIBUTING.md.`;
+  return { severity, ageDays, capturedAt: catalog.capturedAt, message };
 }

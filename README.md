@@ -302,9 +302,17 @@ For debugging:
 
 ## Limitations
 
+Surfaced honestly so you know what you're buying. Several of these are tracked for v2.1.
+
 - **`electron_ipc_send`** sends from the renderer. If your app uses `contextIsolation: true` without a contextBridge-exposed `ipcRenderer` and without `nodeIntegration: true`, the call fails with a clear error.
+- **`electron_ipc_listen` is not "everything that crosses the bridge"**. Renderer → main `ipcRenderer.send` traffic is only observable when the app actually registered an `ipcMain.on` handler for that channel; sends to channels with no handler are silently dropped by Electron itself and we cannot see them. **Main → renderer `webContents.send` is not observed at all** in v2.0 — Electron offers no public hook in the main process to intercept outgoing sends without monkey-patching every `webContents` instance. Tracked for v2.1.
+- **`app_update_assert_called` blockmap is not real electron-builder wire format.** The fake update server emits an uncompressed JSON description of block hashes, not the actual `.blockmap` binary format. Strict real electron-updater clients will reject it. The harness is sufficient for testing your app's update *event handlers*; it is not a full blockmap fuzzer. Tracked for v2.1.
+- **`app_deeplink_assert` requires fixture cooperation.** It reads from `globalThis.__deeplink__.events` which the target app must populate (typically via a small instrumentation snippet at boot). The cold-start variant is fully turnkey; warm-start assertions need the snippet. Tracked for v2.1.
+- **`app_screenshot_match_docker` does not run Electron in Docker.** It screenshots an HTTP URL inside a pinned Playwright Chromium container so baselines don't drift across host OS / GPU / fonts. Useful for comparing renderer output against a normalized reference; **does not exercise main-process or native-shell behavior**. The host-Electron path (`ui_screenshot_match`) is what you want for full-app regression. Tracked for v2.1 (Electron-in-Docker is non-trivial because Electron needs root + display + sandbox bypass).
+- **`partition_snapshot` is partial.** Partitions not bound to an open `BrowserWindow` are invisible (Electron has no public partition-enum API). `localStorage` is only walked for partitions with at least one open window. `IndexedDB` returns aggregate usage, not per-DB enumeration. `serviceWorkers` is `[]` on Electron <28. The exported helpers' JSDoc spells this out per-method.
 - **HAR / video recording** require launch mode (cannot be added to an existing CDP session).
-- **`app_evaluate_main`** is launch mode only and requires `ALLOW_MAIN_EVAL=1`.
+- **`app_evaluate_main`** is launch mode only. It requires either `ALLOW_MAIN_EVAL=1` in the environment OR a preset that grants it (`preset: 'permissive' | 'dev'`, or `settings: { allowMainEval: true }` on launch).
+- **Recipe selectors rot.** The 4 recipe packages pin selectors per app version. When the target app upgrades past your pinned version, `loadSelectors` warns at >30 days stale and escalates to "deprecated" at >90 days. The recipe packages' `CONTRIBUTING.md` documents the regen flow. CI auto-PR'd selector capture is aspirational for v2.0 — manual capture is the v2.0 path.
 - **Headless** is not officially supported by Electron. On Linux CI: `xvfb-run npm test` (ElectroMCP auto-detects + auto-launches xvfb when DISPLAY is unset).
 
 ---

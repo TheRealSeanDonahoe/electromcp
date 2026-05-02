@@ -6,6 +6,7 @@ import {
   appendMainLog,
   isCrashDetected,
   resetCrash,
+  getInstanceSettings,
 } from '../connection.js';
 import { ClassifiedError, withRetry } from '../errors.js';
 import { jsonResult, errorResult } from './_format.js';
@@ -16,6 +17,19 @@ import type { ToolResult } from '../types.js';
 type Server = {
   tool: (name: string, description: string, schema: unknown, handler: (args: unknown) => Promise<unknown>) => void;
 };
+
+/**
+ * Main-eval gate. Returns true when EITHER the env var is set OR the resolved
+ * per-instance preset/setting permits it. Pure (takes settings as a param) so
+ * tests can pin both legs of the OR without spinning up an Electron process.
+ *
+ * Codex audit (2026-05-02): preset wiring was previously ignored — only env
+ * var was honored, so `permissive` / `dev` presets silently failed.
+ */
+export function isMainEvalAllowed(settings: { allowMainEval?: boolean }): boolean {
+  if (process.env.ALLOW_MAIN_EVAL === '1') return true;
+  return settings.allowMainEval === true;
+}
 
 export function registerDebugTools(server: Server, _telemetry: Telemetry): void {
   server.tool(
@@ -65,7 +79,7 @@ export function registerDebugTools(server: Server, _telemetry: Telemetry): void 
 
   server.tool(
     'app_evaluate_main',
-    'Runs JS in the Electron main process. Requires ALLOW_MAIN_EVAL=1 and launch mode (not CDP attach).',
+    'Runs JS in the Electron main process. Requires either ALLOW_MAIN_EVAL=1 in the environment OR a preset that grants allowMainEval (`permissive`, `dev`, or an explicit `settings.allowMainEval: true` on launch). Launch mode only — CDP attach cannot eval into the main process.',
     {
       script: z.string(),
       instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
@@ -73,10 +87,13 @@ export function registerDebugTools(server: Server, _telemetry: Telemetry): void 
     async (args): Promise<ToolResult> => {
       const { script, instanceId } = args as { script: string; instanceId?: string };
       try {
-        if (process.env.ALLOW_MAIN_EVAL !== '1') {
-          throw new ClassifiedError('permission_denied', 'Set ALLOW_MAIN_EVAL=1 to enable main process evaluation');
-        }
         const id = resolveInstanceId(instanceId);
+        if (!isMainEvalAllowed(getInstanceSettings(id))) {
+          throw new ClassifiedError(
+            'permission_denied',
+            'Main process evaluation is gated. Either set ALLOW_MAIN_EVAL=1, or launch with preset: "permissive" | "dev", or pass settings: { allowMainEval: true }.',
+          );
+        }
         const conn = getConnection(id);
         if (!conn.electronApp) {
           throw new ClassifiedError('evaluate_failed', 'evaluate_main requires launch mode (not CDP attach)');
