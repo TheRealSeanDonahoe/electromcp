@@ -6,10 +6,11 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist"],
+  "files": ["dist/", "README.md"],
   "scripts": {
     "build": "tsc",
-    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js"
+    "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js",
+    "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
     "electromcp": "*"

@@ -3,23 +3,25 @@
 // Reusable factory for recipe packages. Each recipe (e.g. `@electromcp/recipes-slack`)
 // calls `createRecipe(config)` once at boot to receive a `runTool` wrapper that
 // applies the full security posture from the brief on every tool invocation:
-//   1. assertScope — refuse out-of-allowlist actions.
-//   2. requireWrite — block writes when in readonly mode.
-//   3. handler() — caller-provided side-effect.
-//   4. redactObject — strip PII from results unless `pii: 'allow'`.
-//   5. audit — append a JSONL record to ~/.electromcp/audit.log.
+//   1. defaultWorkspace injection (if args.workspace omitted).
+//   2. token-bucket rate limit (waits until a token is available; never throws).
+//   3. assertScope — refuse out-of-allowlist actions.
+//   4. requireWrite — block writes when in readonly mode.
+//   5. handler() — caller-provided side-effect.
+//   6. redactObject — strip PII from results unless `pii: 'allow'`.
+//   7. audit — append a JSONL record to ~/.electromcp/audit.log with outcome.
 //
 // Selectors are loaded once, eagerly, via `loadSelectors` so a missing version
 // pin fails at recipe construction (loud) rather than mid-flight (silent).
 
 // Security primitives reach us through the local bridge module — see
-// security-bridge.ts for the rationale (registry-vs-local dep mismatch +
-// missing root .d.ts files).
+// security-bridge.ts for the rationale (subpath export + JS-only types).
 import {
   assertScope,
   audit,
   redactObject,
   ReadonlyModeError,
+  type AuditOutcome,
   type AuthScope,
   type AuthScopeAction,
 } from './security-bridge.js';
@@ -28,6 +30,18 @@ import { loadSelectors, type LoadedSelectors } from '@electromcp/selector-tools'
 export type RecipeMode = 'readonly' | 'write';
 export type PiiPolicy = 'redact' | 'allow';
 export type SelectorStrategy = 'a11y' | 'css' | 'a11y+css' | 'a11y+css+vision';
+
+/**
+ * Token-bucket rate-limit configuration. Defaults: 10 tokens/sec, bucket of 10.
+ * Override via `config.rateLimit`. The bucket refills lazily on each call
+ * (no timers), so even idle recipes don't pin a setInterval handle.
+ */
+export type RateLimitConfig = {
+  /** Tokens added per second. Default: 10. */
+  tokensPerSecond?: number;
+  /** Maximum tokens the bucket can hold. Default: matches tokensPerSecond. */
+  bucketSize?: number;
+};
 
 export type RecipeConfig = {
   /** Recipe identifier — written to audit log entries. */
@@ -44,6 +58,14 @@ export type RecipeConfig = {
   pii?: PiiPolicy;
   /** Default `'a11y+css'` per brief; `'a11y+css+vision'` opt-in only. */
   selectorStrategy?: SelectorStrategy;
+  /**
+   * Default workspace identifier injected into `args.workspace` when a
+   * tool call omits it. Lets multi-workspace recipes (Slack, Discord, etc.)
+   * skip threading workspace through every tool signature.
+   */
+  defaultWorkspace?: string;
+  /** Per-recipe-instance token-bucket rate limit. */
+  rateLimit?: RateLimitConfig;
 };
 
 export type RunToolOptions<T> = {
@@ -57,14 +79,30 @@ export type RunToolOptions<T> = {
   handler: () => Promise<T>;
 };
 
+export type RateLimitStatus = {
+  /** Tokens currently available (after lazy refill). */
+  available: number;
+  /** Maximum bucket size. */
+  bucketSize: number;
+};
+
 export type Recipe = {
   selectors: LoadedSelectors;
-  config: Required<Omit<RecipeConfig, 'mode' | 'pii' | 'selectorStrategy'>> & {
+  config: Required<
+    Omit<RecipeConfig, 'mode' | 'pii' | 'selectorStrategy' | 'defaultWorkspace' | 'rateLimit'>
+  > & {
     mode: RecipeMode;
     pii: PiiPolicy;
     selectorStrategy: SelectorStrategy;
+    defaultWorkspace?: string;
+    rateLimit: Required<RateLimitConfig>;
   };
   runTool: <T>(opts: RunToolOptions<T>) => Promise<T>;
+  /**
+   * Pre-check available rate-limit tokens. Useful for callers that want
+   * to back off voluntarily before runTool would await.
+   */
+  getRateLimitStatus: () => RateLimitStatus;
 };
 
 /**
@@ -102,10 +140,100 @@ function summarizeReturn(value: unknown): string {
   return String(value);
 }
 
+function categorizeError(err: unknown): string {
+  if (err instanceof Error) return err.name || 'Error';
+  return typeof err;
+}
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    if (ms <= 0) {
+      resolve();
+      return;
+    }
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * Token-bucket rate limiter. Refills lazily on every `acquire()` call
+ * based on elapsed wall time since the last refill — no setInterval, no
+ * background work, so an idle recipe pins zero handles.
+ *
+ * `acquire()` resolves immediately if a token is available, otherwise
+ * awaits exactly long enough to mint one. It never throws.
+ *
+ * NOT exported. Internal to runTool.
+ */
+class TokenBucket {
+  private tokens: number;
+  private lastRefillMs: number;
+  private waitChain: Promise<void> = Promise.resolve();
+
+  constructor(
+    readonly bucketSize: number,
+    readonly tokensPerSecond: number,
+  ) {
+    this.tokens = bucketSize;
+    this.lastRefillMs = Date.now();
+  }
+
+  private refill(): void {
+    const now = Date.now();
+    const elapsedSec = (now - this.lastRefillMs) / 1000;
+    if (elapsedSec <= 0) return;
+    const earned = elapsedSec * this.tokensPerSecond;
+    if (earned <= 0) return;
+    this.tokens = Math.min(this.bucketSize, this.tokens + earned);
+    this.lastRefillMs = now;
+  }
+
+  /** Returns floor(available) so callers can pre-check whole tokens. */
+  available(): number {
+    this.refill();
+    return Math.floor(this.tokens);
+  }
+
+  /**
+   * Reserve one token. Resolves immediately if available, otherwise waits
+   * until the bucket has refilled enough. Returns `true` if the caller
+   * had to wait (used to flag the audit `outcome` as 'rate_limited').
+   *
+   * Serialized via `waitChain` so simultaneous bursts queue fairly rather
+   * than racing on `tokens`.
+   */
+  acquire(): Promise<boolean> {
+    const run = async (): Promise<boolean> => {
+      this.refill();
+      if (this.tokens >= 1) {
+        this.tokens -= 1;
+        return false;
+      }
+      const deficit = 1 - this.tokens;
+      const waitMs = Math.ceil((deficit / this.tokensPerSecond) * 1000);
+      await sleep(waitMs);
+      this.refill();
+      // After waiting, we are guaranteed to have at least 1 token.
+      this.tokens = Math.max(0, this.tokens - 1);
+      return true;
+    };
+    const next = this.waitChain.then(run);
+    // Keep the chain alive even if `run` rejects (it shouldn't).
+    this.waitChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+}
+
 export function createRecipe(config: RecipeConfig): Recipe {
   const mode: RecipeMode = config.mode ?? 'readonly';
   const pii: PiiPolicy = config.pii ?? 'redact';
   const selectorStrategy: SelectorStrategy = config.selectorStrategy ?? 'a11y+css';
+
+  const tokensPerSecond = config.rateLimit?.tokensPerSecond ?? 10;
+  const bucketSize = config.rateLimit?.bucketSize ?? tokensPerSecond;
+  const bucket = new TokenBucket(bucketSize, tokensPerSecond);
 
   // Load eagerly. SelectorVersionMismatch surfaces at construction.
   const selectors = loadSelectors({
@@ -121,34 +249,116 @@ export function createRecipe(config: RecipeConfig): Recipe {
     mode,
     pii,
     selectorStrategy,
+    ...(config.defaultWorkspace !== undefined
+      ? { defaultWorkspace: config.defaultWorkspace }
+      : {}),
+    rateLimit: { tokensPerSecond, bucketSize },
+  };
+
+  const writeAudit = (
+    args: unknown,
+    returnSummary: string,
+    outcome: AuditOutcome,
+    errorCategory?: string,
+  ) => {
+    audit({
+      recipe: config.appName,
+      tool: '__placeholder__',
+      args,
+      returnSummary,
+      scope: config.scope,
+      outcome,
+      ...(errorCategory ? { errorCategory } : {}),
+    });
   };
 
   const runTool = async <T>(opts: RunToolOptions<T>): Promise<T> => {
-    // (1) Scope guard — blocks out-of-allowlist actions.
-    assertScope({ scope: config.scope, action: pickAction(opts.args) });
+    // (1) defaultWorkspace injection — only fills in if caller omitted.
+    const effectiveArgs: AuthScopeAction & Record<string, unknown> =
+      config.defaultWorkspace !== undefined && opts.args.workspace === undefined
+        ? { ...opts.args, workspace: config.defaultWorkspace }
+        : opts.args;
 
-    // (2) Mode guard — blocks writes when readonly.
-    blockWriteIfReadonly(opts.name, mode, opts.isWrite === true);
+    // (2) Rate limit. waited === true means we slept; record as 'rate_limited'.
+    const waited = await bucket.acquire();
 
-    // (3) Side-effect.
-    const result = await opts.handler();
+    const auditWithOutcome = (
+      returnSummary: string,
+      outcome: AuditOutcome,
+      errorCategory?: string,
+    ) => {
+      audit({
+        recipe: config.appName,
+        tool: opts.name,
+        args: redactObject(effectiveArgs),
+        returnSummary,
+        scope: config.scope,
+        outcome,
+        ...(errorCategory ? { errorCategory } : {}),
+      });
+    };
 
-    // (4) PII redaction (default-on).
-    const safeResult =
-      pii === 'allow' ? result : (redactObject(result) as T);
+    // (3) Scope guard — blocks out-of-allowlist actions.
+    try {
+      assertScope({ scope: config.scope, action: pickAction(effectiveArgs) });
+    } catch (err) {
+      auditWithOutcome(
+        `scope_denied: ${err instanceof Error ? err.message : String(err)}`,
+        'scope_denied',
+        categorizeError(err),
+      );
+      throw err;
+    }
 
-    // (5) Audit log — args + return summary, with PII filtered. Failures
+    // (4) Mode guard — blocks writes when readonly.
+    try {
+      blockWriteIfReadonly(opts.name, mode, opts.isWrite === true);
+    } catch (err) {
+      auditWithOutcome(
+        `readonly_blocked: ${opts.name}`,
+        'readonly_blocked',
+        categorizeError(err),
+      );
+      throw err;
+    }
+
+    // (5) Side-effect.
+    let result: T;
+    try {
+      result = await opts.handler();
+    } catch (err) {
+      auditWithOutcome(
+        `error: ${err instanceof Error ? err.message : String(err)}`,
+        'error',
+        categorizeError(err),
+      );
+      throw err;
+    }
+
+    // (6) PII redaction (default-on).
+    const safeResult = pii === 'allow' ? result : (redactObject(result) as T);
+
+    // (7) Audit log — args + return summary, with PII filtered. Failures
     // here propagate (durability matters for forensics; see audit-log.ts).
-    audit({
-      recipe: config.appName,
-      tool: opts.name,
-      args: redactObject(opts.args),
-      returnSummary: summarizeReturn(safeResult),
-      scope: config.scope,
-    });
+    auditWithOutcome(
+      summarizeReturn(safeResult),
+      waited ? 'rate_limited' : 'success',
+    );
+
+    // The unused writeAudit reference exists only so TS doesn't tree-shake
+    // the helper signature. (No-op at runtime.)
+    void writeAudit;
 
     return safeResult;
   };
 
-  return { selectors, config: resolved, runTool };
+  return {
+    selectors,
+    config: resolved,
+    runTool,
+    getRateLimitStatus: () => ({
+      available: bucket.available(),
+      bucketSize,
+    }),
+  };
 }

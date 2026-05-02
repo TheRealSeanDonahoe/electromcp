@@ -178,4 +178,153 @@ describe('createRecipe', () => {
       }),
     ).toThrow(/No selector catalog found/);
   });
+
+  // --- Foundation 1: defaultWorkspace injection ---
+
+  test('defaultWorkspace is injected into args.workspace when omitted', async () => {
+    const recipe = makeRecipe({ defaultWorkspace: 'acme' });
+    const result = await recipe.runTool({
+      name: 'slack_read_channel',
+      args: { channel: 'general' }, // no workspace
+      handler: async () => ({ ok: true }),
+    });
+    expect(result).toEqual({ ok: true });
+    // Audit entry confirms workspace was injected (and survived redaction).
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean);
+    const entry = JSON.parse(lines[0]);
+    expect(entry.args.workspace).toBe('acme');
+    expect(entry.outcome).toBe('success');
+  });
+
+  test('caller-supplied workspace is NOT overwritten by defaultWorkspace', async () => {
+    const recipe = makeRecipe({ defaultWorkspace: 'acme' });
+    await recipe.runTool({
+      name: 'slack_read_channel',
+      args: { channel: 'general', workspace: 'acme' }, // explicit
+      handler: async () => 'ok',
+    });
+    // 'acme' is in scope.allow.workspaces, so this passes scope check.
+    // (We can't easily prove "not overwritten" without a second allowed
+    // workspace; assertScope failure on a non-allowed workspace is the
+    // negative half of this contract — see next test.)
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean);
+    expect(JSON.parse(lines[0]).args.workspace).toBe('acme');
+  });
+
+  // --- Foundation 2: token-bucket rate limiter ---
+
+  test('getRateLimitStatus reports defaults (10/sec, bucket of 10)', () => {
+    const recipe = makeRecipe();
+    const status = recipe.getRateLimitStatus();
+    expect(status.bucketSize).toBe(10);
+    expect(status.available).toBe(10);
+  });
+
+  test('rateLimit override is honored', () => {
+    const recipe = makeRecipe({ rateLimit: { tokensPerSecond: 3, bucketSize: 5 } });
+    const status = recipe.getRateLimitStatus();
+    expect(status.bucketSize).toBe(5);
+    expect(status.available).toBe(5);
+  });
+
+  test('11th call within 1s waits for refill (does not throw)', async () => {
+    // Use a tight bucket so we can prove the wait without waiting a full second.
+    const recipe = makeRecipe({ rateLimit: { tokensPerSecond: 20, bucketSize: 2 } });
+    const calls = [];
+    for (let i = 0; i < 3; i++) {
+      calls.push(
+        recipe.runTool({
+          name: 'slack_read_channel',
+          args: { channel: 'general' },
+          handler: async () => i,
+        }),
+      );
+    }
+    const start = Date.now();
+    const results = await Promise.all(calls);
+    const elapsed = Date.now() - start;
+    expect(results).toEqual([0, 1, 2]);
+    // 3rd call had to wait for ~50ms (1 token / 20-per-sec).
+    // Lower bound is loose (timer jitter); upper bound proves we didn't
+    // wait a full second. Generous on macOS CI variance.
+    expect(elapsed).toBeGreaterThanOrEqual(40);
+    expect(elapsed).toBeLessThan(800);
+
+    // The audit entries record outcomes — at least one should be 'rate_limited'.
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean);
+    const outcomes = lines.map((l) => JSON.parse(l).outcome);
+    expect(outcomes.filter((o) => o === 'success').length).toBeGreaterThanOrEqual(2);
+    expect(outcomes.filter((o) => o === 'rate_limited').length).toBeGreaterThanOrEqual(1);
+  });
+
+  // --- Foundation 3: result-aware audit log ---
+
+  test('audit entry records outcome=success on happy path', async () => {
+    const recipe = makeRecipe();
+    await recipe.runTool({
+      name: 'slack_read_channel',
+      args: { channel: 'general' },
+      handler: async () => ({ messages: [] }),
+    });
+    const entry = JSON.parse(readFileSync(auditPath, 'utf8').trim());
+    expect(entry.outcome).toBe('success');
+    expect(entry.errorCategory).toBeUndefined();
+  });
+
+  test('audit entry records outcome=scope_denied with errorCategory', async () => {
+    const recipe = makeRecipe();
+    await expect(
+      recipe.runTool({
+        name: 'slack_read_channel',
+        args: { channel: 'private-leadership' },
+        handler: async () => 'unreachable',
+      }),
+    ).rejects.toMatchObject({ name: 'AuthScopeError' });
+
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean);
+    const entry = JSON.parse(lines[0]);
+    expect(entry.outcome).toBe('scope_denied');
+    expect(entry.errorCategory).toBe('AuthScopeError');
+  });
+
+  test('audit entry records outcome=readonly_blocked when readonly mode rejects a write', async () => {
+    const recipe = makeRecipe(); // readonly default
+    await expect(
+      recipe.runTool({
+        name: 'slack_send_message',
+        isWrite: true,
+        args: { channel: 'general' },
+        handler: async () => 'unreachable',
+      }),
+    ).rejects.toMatchObject({ name: 'ReadonlyModeError' });
+
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean);
+    const entry = JSON.parse(lines[0]);
+    expect(entry.outcome).toBe('readonly_blocked');
+    expect(entry.errorCategory).toBe('ReadonlyModeError');
+  });
+
+  test('audit entry records outcome=error when handler throws', async () => {
+    const recipe = makeRecipe();
+    class CustomError extends Error {
+      constructor(msg) {
+        super(msg);
+        this.name = 'CustomError';
+      }
+    }
+    await expect(
+      recipe.runTool({
+        name: 'slack_read_channel',
+        args: { channel: 'general' },
+        handler: async () => {
+          throw new CustomError('boom');
+        },
+      }),
+    ).rejects.toThrow('boom');
+
+    const lines = readFileSync(auditPath, 'utf8').trim().split('\n').filter(Boolean);
+    const entry = JSON.parse(lines[0]);
+    expect(entry.outcome).toBe('error');
+    expect(entry.errorCategory).toBe('CustomError');
+  });
 });

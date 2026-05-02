@@ -17,6 +17,23 @@ import * as path from 'node:path';
 import { redactObject } from './pii-redact.js';
 import type { AuthScope } from './auth-scope.js';
 
+/**
+ * Result classification for an audited tool call. Recipe template threads
+ * this through so `audit.log` can be queried for failure modes without
+ * re-parsing returnSummary strings.
+ *   - success         — handler ran, returned a value, redaction applied.
+ *   - error           — handler threw an unclassified runtime error.
+ *   - rate_limited    — token bucket was empty; call waited (logged once it ran).
+ *   - scope_denied    — assertScope rejected before the handler ran.
+ *   - readonly_blocked — readonly mode short-circuited a write tool.
+ */
+export type AuditOutcome =
+  | 'success'
+  | 'error'
+  | 'rate_limited'
+  | 'scope_denied'
+  | 'readonly_blocked';
+
 export type AuditEntry = {
   ts: string; // ISO-8601 UTC
   recipe: string; // e.g. "slack", "discord"
@@ -24,6 +41,8 @@ export type AuditEntry = {
   args: unknown; // already redacted
   returnSummary: string; // short string describing what the tool returned
   scope?: AuthScope; // current allow/deny config at call time
+  outcome?: AuditOutcome; // result classification (added in v2.0+ for forensics)
+  errorCategory?: string; // present when outcome === 'error'
 };
 
 export type AuditWriteInput = {
@@ -34,6 +53,10 @@ export type AuditWriteInput = {
   scope?: AuthScope;
   /** Skip PII redaction on args (e.g. for tools that explicitly opted in). */
   skipRedact?: boolean;
+  /** Result classification — see AuditOutcome. Optional for back-compat. */
+  outcome?: AuditOutcome;
+  /** When outcome === 'error', a short category (e.g. error name). */
+  errorCategory?: string;
 };
 
 export type AuditReadOpts = {
@@ -73,6 +96,8 @@ export function audit(input: AuditWriteInput): AuditEntry {
     args: input.skipRedact ? input.args : redactObject(input.args),
     returnSummary: input.returnSummary,
     ...(input.scope ? { scope: input.scope } : {}),
+    ...(input.outcome ? { outcome: input.outcome } : {}),
+    ...(input.errorCategory ? { errorCategory: input.errorCategory } : {}),
   };
 
   const logPath = getAuditPath();

@@ -1,17 +1,19 @@
 // Bridge to the root project's compiled security barrel.
 //
-// Why this file exists: the root `electromcp` package ships JS only (no
-// `.d.ts`), and the version in `node_modules/electromcp` is the stale
-// registry copy that pre-dates the security module. Both block a normal
-// typed import. We use a relative path to the in-repo `build/security`
-// dir (correct at runtime), and declare the surface manually here so
-// downstream consumers in this package see real types.
+// We import via the `electromcp/security` subpath export (added to the root
+// package.json `exports` map in v2.0+). This is what every recipe package
+// installed from npm will resolve — fixing the relative-path blocker that
+// only worked inside this monorepo.
 //
-// Runtime path math: from `packages/recipes-template/dist/security-bridge.js`
-// the literal three-`..` segments resolve to `<repo>/build/security/index.js`.
+// Why we still hand-declare the surface: the root `electromcp` package
+// ships compiled JS without `.d.ts` files. The subpath export lets Node
+// resolve the module at runtime, but TypeScript can't infer types from a
+// JS-only package. The `@ts-ignore` stays for that reason — types are
+// declared manually below so downstream consumers in this package see
+// the real surface.
 
-// @ts-ignore — relative import resolves at runtime; types declared below.
-import * as security from '../../../build/security/index.js';
+// @ts-ignore — `electromcp` ships JS-only (no .d.ts); types declared below.
+import * as security from 'electromcp/security';
 
 export type AuthScopeTargets = {
   workspaces?: string[];
@@ -30,6 +32,18 @@ export type AuthScopeAction = {
   account?: string;
 };
 
+/**
+ * Result classification for an audited tool call. Mirrors the AuditOutcome
+ * union exported from `electromcp/security` (kept in sync manually since
+ * the upstream package ships JS-only).
+ */
+export type AuditOutcome =
+  | 'success'
+  | 'error'
+  | 'rate_limited'
+  | 'scope_denied'
+  | 'readonly_blocked';
+
 export type AuditWriteInput = {
   recipe: string;
   tool: string;
@@ -37,6 +51,8 @@ export type AuditWriteInput = {
   returnSummary: string;
   scope?: AuthScope;
   skipRedact?: boolean;
+  outcome?: AuditOutcome;
+  errorCategory?: string;
 };
 
 export type AuditEntry = {
@@ -46,6 +62,8 @@ export type AuditEntry = {
   args: unknown;
   returnSummary: string;
   scope?: AuthScope;
+  outcome?: AuditOutcome;
+  errorCategory?: string;
 };
 
 export type RedactKind = 'email' | 'phone' | 'creditcard' | 'ssn';
@@ -60,7 +78,9 @@ interface SecurityModule {
     readonly category: 'readonly_mode_violation';
     readonly toolName: string;
   };
-  AuthScopeError: new (...args: unknown[]) => Error;
+  AuthScopeError: new (...args: unknown[]) => Error & {
+    readonly category: 'auth_scope_violation';
+  };
 }
 
 const typed = security as unknown as SecurityModule;

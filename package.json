@@ -4,6 +4,11 @@
   "description": "v2.0 — the universal AI automation layer for Electron. Zero-config launch, native shell auto-stub, IPC observability, auto-update + deep-link harness, perf + visual regression, Slack/Discord/Notion/Linear recipes.",
   "type": "module",
   "main": "build/index.js",
+  "exports": {
+    ".": "./build/index.js",
+    "./security": "./build/security/index.js",
+    "./security/*": "./build/security/*.js"
+  },
   "bin": {
     "electromcp": "build/index.js"
   },
@@ -11,7 +16,8 @@
     "build": "tsc",
     "start": "node build/index.js",
     "dev": "tsx src/index.ts",
-    "test": "tsc && node --experimental-vm-modules node_modules/.bin/jest"
+    "test": "tsc && node --experimental-vm-modules node_modules/.bin/jest",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "mcp",

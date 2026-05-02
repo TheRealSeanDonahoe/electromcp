@@ -6,3 +6,4 @@ packages/*/dist/
 .DS_Store
 ~/.electron-mcp/
 tmp/
+packages/*/.ijfw/
