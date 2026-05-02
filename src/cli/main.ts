@@ -49,6 +49,12 @@ import {
   isStatelessTool,
   getStatelessTool,
 } from './stateless-tools.js';
+import {
+  runInit,
+  type InitOptions,
+  type SupportedAi,
+  type SupportedRecipe,
+} from './commands/init.js';
 
 // ---------------------------------------------------------------------------
 // Tool registry
@@ -288,6 +294,10 @@ function renderHelp(stdout: { write(text: string): void }, parseError?: string):
       '  electromcp --list                # JSON list of available tool names',
       '  electromcp --help                # this message',
       '',
+      'COMMANDS',
+      '  init [--yes] [--ai <id>] [--with-recipes a,b] [--force]',
+      '      Scaffold .mcp.json + sample test + recipe scope into the cwd.',
+      '',
       'AVAILABLE TOOLS (stateless subset — v2.1)',
     ].join('\n') + '\n',
   );
@@ -297,6 +307,105 @@ function renderHelp(stdout: { write(text: string): void }, parseError?: string):
   stdout.write(
     '\nNOTE: stateful tools (app_launch, ui_*, electron_ipc_*, etc.) are intentionally\nNOT exposed in CLI mode. Use them via an MCP client. Daemon-mode CLI is v2.2.\n',
   );
+}
+
+// ---------------------------------------------------------------------------
+// `init` command (CLI-only — not an MCP tool)
+// ---------------------------------------------------------------------------
+//
+// `init` is a CLI subcommand (scaffolds files into the cwd), not a server-
+// side tool. It bypasses the stateless-tool registry entirely and writes its
+// own JSON envelope. Lives next to runCli rather than inside it so the parsing
+// stays testable in isolation if we ever want to.
+// ---------------------------------------------------------------------------
+
+const SUPPORTED_AIS: ReadonlySet<SupportedAi> = new Set([
+  'claude',
+  'cursor',
+  'codex',
+  'gemini',
+  'copilot',
+]);
+const SUPPORTED_RECIPES: ReadonlySet<SupportedRecipe> = new Set([
+  'slack',
+  'discord',
+  'notion',
+  'linear',
+]);
+
+interface InitArgvParseResult {
+  options?: InitOptions;
+  error?: string;
+}
+
+export function parseInitArgv(rest: string[], cwd: string): InitArgvParseResult {
+  const yes = rest.includes('--yes') || rest.includes('-y');
+  const force = rest.includes('--force');
+
+  const aiIdx = rest.indexOf('--ai');
+  const aiRaw = aiIdx >= 0 ? rest[aiIdx + 1] : 'claude';
+  if (!aiRaw) {
+    return { error: '--ai requires a value (one of: claude, cursor, codex, gemini, copilot)' };
+  }
+  if (!SUPPORTED_AIS.has(aiRaw as SupportedAi)) {
+    return {
+      error: `--ai value '${aiRaw}' is not supported. Use one of: claude, cursor, codex, gemini, copilot`,
+    };
+  }
+
+  const recipesIdx = rest.indexOf('--with-recipes');
+  let recipes: SupportedRecipe[] = [];
+  if (recipesIdx >= 0) {
+    const raw = rest[recipesIdx + 1];
+    if (!raw) {
+      return { error: '--with-recipes requires a comma-separated value (e.g. slack,discord)' };
+    }
+    const parts = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    for (const p of parts) {
+      if (!SUPPORTED_RECIPES.has(p as SupportedRecipe)) {
+        return {
+          error: `--with-recipes contains unsupported entry '${p}'. Supported: slack, discord, notion, linear`,
+        };
+      }
+    }
+    recipes = parts as SupportedRecipe[];
+  }
+
+  return {
+    options: {
+      cwd,
+      ai: aiRaw as SupportedAi,
+      yes,
+      recipes,
+      force,
+    },
+  };
+}
+
+async function dispatchInit(
+  argv: string[],
+  stdout: { write(text: string): void },
+): Promise<number> {
+  const parsed = parseInitArgv(argv.slice(1), process.cwd());
+  if (parsed.error) {
+    stdout.write(JSON.stringify({ ok: false, error: 'invalid_input', message: parsed.error }) + '\n');
+    return 1;
+  }
+  try {
+    const result = await runInit(parsed.options!);
+    stdout.write(
+      JSON.stringify({ ok: true, data: { filesWritten: result.filesWritten } }) + '\n',
+    );
+    return 0;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const error = /already exists/.test(message) ? 'already_exists' : 'init_failed';
+    stdout.write(JSON.stringify({ ok: false, error, message }) + '\n');
+    return 1;
+  }
 }
 
 function renderToolHelp(
@@ -356,11 +465,45 @@ export async function runCli(opts: RunCliOptions = {}): Promise<number> {
 
   // <tool> --help → per-tool schema dump.
   if (parsed.action === 'tool-help') {
+    // `init` is a CLI subcommand, not a registered tool — print its own help.
+    if (parsed.toolName === 'init') {
+      stdout.write(
+        [
+          '# init',
+          '',
+          'Scaffold a new ElectroMCP project into the current working directory.',
+          '',
+          'USAGE',
+          '  electromcp-cli init [--yes] [--ai <id>] [--with-recipes a,b] [--force]',
+          '',
+          'FLAGS',
+          '  --yes, -y            Skip interactive prompts (no prompts in v1.0; flag reserved).',
+          '  --ai <id>            Target AI client. One of: claude, cursor, codex, gemini, copilot.',
+          '                       Default: claude.',
+          '  --with-recipes <l>   Comma-separated recipe scope to write (slack, discord, notion, linear).',
+          '  --force              Merge into an existing .mcp.json instead of refusing.',
+          '',
+          'WRITES',
+          '  .mcp.json',
+          '  tests/electromcp-sample.test.js',
+          '  electromcp-scope.json   (only when --with-recipes is given)',
+        ].join('\n') + '\n',
+      );
+      return 0;
+    }
     return renderToolHelp(stdout, stderr, registry, parsed.toolName!);
   }
 
   // <tool> [--json ...] → invoke
   const toolName = parsed.toolName!;
+
+  // `init` is a CLI subcommand, not an MCP tool. Branch out before the
+  // tool-registry gating so it doesn't get rejected as "unknown_tool".
+  // It re-parses its own flags (--yes, --force, --ai, --with-recipes) from
+  // the raw argv since they aren't expressible via --json.
+  if (toolName === 'init') {
+    return dispatchInit(argv, stdout);
+  }
 
   if (parsed.parseError) {
     const payload = { ok: false, error: 'invalid_input', message: parsed.parseError };
