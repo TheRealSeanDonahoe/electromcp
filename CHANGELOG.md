@@ -86,6 +86,8 @@ The universal AI automation layer for Electron. v2.0 closes 18 parity gaps again
 
 ### Changed
 
+- **Unified bin.** The `electromcp-cli` bin (briefly available during the v2.0 prep cycle) has been folded into the unified `electromcp` bin. `electromcp` with no args still runs the MCP server (preserving the v1.x `.mcp.json` invocation `{ command: "npx", args: ["electromcp"] }`). `electromcp <tool>`, `electromcp init`, `electromcp --list`, and `electromcp --help` now route to the CLI. If you scripted against `electromcp-cli`, switch to `electromcp`.
+- Package description rewritten to reflect the v2.0 multi-recipe + security-primitives architecture.
 - `app_launch` no longer requires `executablePath` — auto-resolves across 6 archetypes, with structured failure messages when all paths fail.
 - IPC story split: `electron_ipc_send` retained for fire-and-forget, but `electron_ipc_invoke_main` / `electron_ipc_invoke_renderer` are now the recommended round-trip primitives.
 - `ALLOW_MAIN_EVAL` gate retained but presets (`dev` / `permissive`) can flip it implicitly.

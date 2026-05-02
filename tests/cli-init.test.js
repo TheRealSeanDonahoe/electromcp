@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// `electromcp-cli init` tests (Track 2 — v1.0)
+// `electromcp init` tests (Track 2 — v1.0)
 // ---------------------------------------------------------------------------
 //
 // Drives the compiled `runInit` directly against a tmpdir per test. No

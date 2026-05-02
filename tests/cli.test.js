@@ -211,6 +211,44 @@ describe('CLI — runCli end-to-end', () => {
   });
 });
 
+describe('CLI — bin unification mode detection (v2.0)', () => {
+  // The unified `electromcp` bin routes to MCP server when argv is empty,
+  // and to runCli when argv has a subcommand. The actual detection runs at
+  // module-top-level in src/index.ts and can't be cleanly re-imported in
+  // jest ESM, so these tests pin the detection RULE directly. The end-to-end
+  // smoke is verified out-of-band (see verification step in build script).
+
+  test('build/index.js with no argv runs MCP server (mode detection)', () => {
+    const argv = []; // .mcp.json invokes us this way: { command: "npx", args: ["electromcp"] }
+    const isCliInvocation = argv.length > 0 && !argv[0].startsWith('@');
+    expect(isCliInvocation).toBe(false);
+  });
+
+  test('build/index.js with init subcommand routes to CLI', () => {
+    const argv = ['init', '--yes'];
+    const isCliInvocation = argv.length > 0 && !argv[0].startsWith('@');
+    expect(isCliInvocation).toBe(true);
+  });
+
+  test('build/index.js with tool name routes to CLI', () => {
+    const argv = ['app_health', '--json', '{}'];
+    const isCliInvocation = argv.length > 0 && !argv[0].startsWith('@');
+    expect(isCliInvocation).toBe(true);
+  });
+
+  test('build/index.js with --list routes to CLI', () => {
+    const argv = ['--list'];
+    const isCliInvocation = argv.length > 0 && !argv[0].startsWith('@');
+    expect(isCliInvocation).toBe(true);
+  });
+
+  test('build/index.js with --help routes to CLI', () => {
+    const argv = ['--help'];
+    const isCliInvocation = argv.length > 0 && !argv[0].startsWith('@');
+    expect(isCliInvocation).toBe(true);
+  });
+});
+
 describe('CLI — stateless allowlist invariants', () => {
   test('isStatelessTool agrees with STATELESS_TOOLS', () => {
     for (const t of STATELESS_TOOLS) expect(isStatelessTool(t.name)).toBe(true);

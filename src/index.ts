@@ -1,5 +1,27 @@
 #!/usr/bin/env node
 
+// ---------------------------------------------------------------------------
+// Mode detection — bin unification (v2.0)
+// ---------------------------------------------------------------------------
+// Single `electromcp` bin handles BOTH the MCP server (default, stdio) AND
+// the CLI subcommands. Detection rule: any argv after the bin name = CLI
+// mode; empty argv = MCP server mode. The empty-argv path preserves the
+// v1.x .mcp.json invocation pattern { command: "npx", args: ["electromcp"] }
+// used by every existing 1.2.0 consumer — DO NOT BREAK THIS.
+// ---------------------------------------------------------------------------
+{
+  const argv = process.argv.slice(2);
+  const isCliInvocation =
+    argv.length > 0 &&
+    !argv[0].startsWith('@'); // first token is a subcommand or flag, not an MCP-server-style stdio arg
+
+  if (isCliInvocation) {
+    const { runCli } = await import('./cli/main.js');
+    const code = await runCli({ argv });
+    process.exit(code);
+  }
+}
+
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { Telemetry } from './telemetry.js';
@@ -29,7 +51,7 @@ import { registerBrowserViewTools } from './tools/browserview.js';
 import { registerCompositeTools } from './tools/composite.js';
 
 const INSTRUCTIONS = `
-electron-playwright-mcp — tool selection guide
+electromcp — tool selection guide
 
 ALWAYS start with app_health. If it throws, call app_connect (attach to running app) or app_launch (start a new instance) before using any other tool.
 
@@ -64,7 +86,7 @@ BATCH PLANNING:
 
 async function main(): Promise<void> {
   const server = new McpServer(
-    { name: 'electron-playwright-mcp', version: '1.0.0' },
+    { name: 'electromcp', version: '2.0.0' },
     { instructions: INSTRUCTIONS }
   );
 

@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Recipe scope config template (Track 2 — `electromcp-cli init`)
+// Recipe scope config template (Track 2 — `electromcp init`)
 // ---------------------------------------------------------------------------
 //
 // Full scope catalog; `runInit` filters it down to whatever recipes the user

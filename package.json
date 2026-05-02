@@ -1,7 +1,7 @@
 {
   "name": "electromcp",
   "version": "2.0.0",
-  "description": "v2.0 — the universal AI automation layer for Electron. Zero-config launch, native shell auto-stub, IPC observability, auto-update + deep-link harness, perf + visual regression, Slack/Discord/Notion/Linear recipes.",
+  "description": "Drive any Electron app from your AI. MCP server with 93 tools, 4 recipe packages (Slack/Discord/Notion/Linear), security primitives, and a CLI mirror. The testing surface area Tauri structurally cannot match.",
   "type": "module",
   "main": "build/index.js",
   "exports": {
@@ -10,8 +10,7 @@
     "./security/*": "./build/security/*.js"
   },
   "bin": {
-    "electromcp": "build/index.js",
-    "electromcp-cli": "build/cli/index.js"
+    "electromcp": "build/index.js"
   },
   "scripts": {
     "build": "tsc",

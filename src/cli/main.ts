@@ -474,7 +474,7 @@ export async function runCli(opts: RunCliOptions = {}): Promise<number> {
           'Scaffold a new ElectroMCP project into the current working directory.',
           '',
           'USAGE',
-          '  electromcp-cli init [--yes] [--ai <id>] [--with-recipes a,b] [--force]',
+          '  electromcp init [--yes] [--ai <id>] [--with-recipes a,b] [--force]',
           '',
           'FLAGS',
           '  --yes, -y            Skip interactive prompts (no prompts in v1.0; flag reserved).',

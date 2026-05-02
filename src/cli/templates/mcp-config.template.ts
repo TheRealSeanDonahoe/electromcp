@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// .mcp.json template (Track 2 — `electromcp-cli init`)
+// .mcp.json template (Track 2 — `electromcp init`)
 // ---------------------------------------------------------------------------
 //
 // Exported as a string constant rather than a JSON file on disk so that `tsc`

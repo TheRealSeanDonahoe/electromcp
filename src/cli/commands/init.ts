@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// `electromcp-cli init` — scaffold a new project (Track 2 — v1.0)
+// `electromcp init` — scaffold a new project (Track 2 — v1.0)
 // ---------------------------------------------------------------------------
 //
 // Drops three files into <cwd>:
