@@ -1,6 +1,6 @@
 # ElectroMCP
 
-> The universal AI automation layer for Electron — the testing surface area Tauri structurally cannot match.
+> Drive any Electron app from your AI. One install.
 
 ![ElectroMCP Hero](assets/electromcp-hero.png)
 
@@ -11,13 +11,37 @@
 
 ## What it is
 
-An MCP server that lets any MCP-speaking AI (Claude, Cursor, Codex, Gemini, Copilot) drive your Electron app: launch it, click through it, mock its native shells, observe its IPC, simulate its auto-updater, fire deep links into it, gate its perf, snapshot its visual baselines, attach to your real installed Slack, and run your test suite — without you screenshotting anything.
+ElectroMCP is an MCP server that turns any Electron app into something your AI can use. Three modes in one install: attach to apps already running on your machine, drop in a pre-built recipe for popular ones, or build deep tooling for your own Electron app. 89 tools, four recipe packages, one config line.
 
-v2.0 is not a thin wrapper. It's a 90+ tool surface that ships every primitive WDIO/Spectron/the other Electron MCPs missed — plus the four green-field harnesses (auto-update, deep-link, native shell auto-stub, IPC observability) that nobody had built before.
+## Three things in one MCP server
 
-The pitch is simple: Tauri wins on bundle size. Apple has not shipped a WKWebView WebDriver and likely never will. Electron's testing surface is its moat against Tauri — and ElectroMCP makes that moat AI-native.
+1. **Automate any Electron app you didn't write**
 
----
+   - `app_attach_by_name` finds a running Electron process via `ps` (`Slack`, `Discord`, `Cursor`, …) and attaches over CDP — no changes to the target app.
+   - Multi-window, multi-instance, multi-session aware — `window_list`, `window_switch`, `app_partitions`, `partition_snapshot`.
+   - Accessibility tree first, raw CDP underneath. The same primitives that drive your own app drive theirs.
+
+   *BrowserView shim that Playwright structurally cannot match: `browserview_list`, `browserview_evaluate`, `browserview_screenshot` over raw CDP.*
+
+2. **Pre-built recipes for popular Electron apps**
+
+   - `@electromcp/recipes-slack`, `@electromcp/recipes-discord`, `@electromcp/recipes-notion`, `@electromcp/recipes-linear`. TradingView lands in v2.1; VSCode + Cursor in v2.2.
+   - Security model every recipe inherits: `auth_scope` allowlist (default empty), PII redaction default, append-only audit log at `~/.electromcp/audit.log`, readonly-by-default with explicit opt-in for write actions, token-leak regression test in CI.
+
+3. **Deep dev tooling for your own Electron app**
+
+   - `electron_main_state` — one call returns BrowserWindows, ipcMain handlers, menu tree, Tray instances, app event log, locale, theme.
+   - Native shell auto-stub — `app_launch({ stubMode: 'auto' })` wires `electron_stub_dialog`, `electron_stub_menu`, `electron_stub_tray`, `electron_stub_notification`, `electron_stub_shell_open_external` at boot.
+   - IPC observability — `electron_ipc_listen` + `electron_ipc_traffic` record real bridge traffic; `electron_ipc_replay` reproduces prod bugs.
+   - Auto-update simulation, deep-link harness, perf gating, per-OS visual regression — `app_update_simulate`, `app_deeplink_fire`, `app_perf_assert`, `ui_screenshot_match`.
+
+   *The testing surface area Tauri structurally cannot match.*
+
+## Why now
+
+- MCP just hit critical mass — Claude Desktop, Cursor, Codex, Gemini, Copilot all speak it.
+- Tauri is taking marketing oxygen from Electron — the testability moat needs a flagship demonstration.
+- The recipe pattern is unclaimed — first mover wins the convention.
 
 ## Install
 
@@ -25,7 +49,7 @@ The pitch is simple: Tauri wins on bundle size. Apple has not shipped a WKWebVie
 claude mcp add electromcp -- npx electromcp
 ```
 
-For Claude Desktop / Cursor / Windsurf / Copilot / Gemini configs, see the v1 install snippets at the bottom of this README — the command is the same (`npx electromcp`), only the config file path differs per AI tool.
+For Claude Desktop / Cursor / Windsurf / Copilot / Gemini configs, the command is the same (`npx electromcp`); only the config file path differs per AI tool.
 
 ## Minimal usage
 
@@ -35,7 +59,7 @@ Zero-config launch — drop into any Electron project, no `executablePath` neede
 app_launch  { stubMode: 'auto' }
 ```
 
-That's it. ElectroMCP resolves the binary across 6 archetypes (raw dev / Forge / Forge 6 / electron-builder / electron-vite / Quasar), auto-stubs every native dialog/menu/tray/notification/shell.openExternal so your tests never hang on a forgotten mock, and gives you back a connected app.
+ElectroMCP resolves the binary across 6 archetypes (raw dev / Forge / Forge 6 / electron-builder / electron-vite / Quasar), auto-stubs every native dialog/menu/tray/notification/shell.openExternal so your tests never hang on a forgotten mock, and gives you back a connected app.
 
 ```
 ui_accessibility_snapshot                 # cheap structure
