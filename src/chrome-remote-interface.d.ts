@@ -30,8 +30,25 @@ declare module 'chrome-remote-interface' {
       enable(): Promise<void>;
       startRecording?(): Promise<void>;
     };
+    Target: {
+      getTargets(params?: { filter?: Array<{ type?: string; exclude?: boolean }> }): Promise<{ targetInfos: CDPTargetInfo[] }>;
+      attachToTarget(params: { targetId: string; flatten?: boolean }): Promise<{ sessionId: string }>;
+      detachFromTarget(params: { sessionId: string }): Promise<void>;
+      sendMessageToTarget?(params: { targetId: string; message: string }): Promise<unknown>;
+    };
+    send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
     close(): Promise<void>;
     on(event: string, handler: (params: unknown) => void): void;
+  }
+  interface CDPTargetInfo {
+    targetId: string;
+    type: string;
+    title: string;
+    url: string;
+    attached: boolean;
+    canAccessOpener?: boolean;
+    openerId?: string;
+    browserContextId?: string;
   }
   function CDP(options?: CDPOptions): Promise<CDPClient>;
   namespace CDP {

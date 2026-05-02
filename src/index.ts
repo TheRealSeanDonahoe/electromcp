@@ -23,6 +23,9 @@ import { registerSugarTools } from './tools/sugar.js';
 import { registerMainStateTools } from './tools/main-state.js';
 import { registerStubTools } from './tools/stubs.js';
 import { registerIpcObserveTools } from './tools/ipc-observe.js';
+import { registerPartitionTools } from './tools/partitions.js';
+import { registerAttachByNameTools } from './tools/attach-by-name.js';
+import { registerBrowserViewTools } from './tools/browserview.js';
 
 const INSTRUCTIONS = `
 electron-playwright-mcp — tool selection guide
@@ -88,6 +91,9 @@ async function main(): Promise<void> {
   registerMainStateTools(s, telemetry);
   registerStubTools(s, telemetry);
   registerIpcObserveTools(s, telemetry);
+  registerPartitionTools(s, telemetry);
+  registerAttachByNameTools(s, telemetry);
+  registerBrowserViewTools(s, telemetry);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
