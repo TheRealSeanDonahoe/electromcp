@@ -2,11 +2,16 @@
   "name": "@electromcp/selector-tools",
   "version": "0.1.0",
   "description": "Selector capture, version pinning, and validation tools for ElectroMCP recipes (T7.0)",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist/", "README.md"],
+  "files": [
+    "dist/",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js",
@@ -15,5 +20,15 @@
   "peerDependencies": {
     "electromcp": "*"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "author": "Sean Donahoe (https://github.com/TheRealSeanDonahoe)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheRealSeanDonahoe/electromcp.git",
+    "directory": "packages/selector-tools"
+  },
+  "homepage": "https://github.com/TheRealSeanDonahoe/electromcp/tree/main/packages/selector-tools#readme",
+  "bugs": {
+    "url": "https://github.com/TheRealSeanDonahoe/electromcp/issues"
+  }
 }

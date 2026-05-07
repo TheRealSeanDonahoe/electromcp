@@ -40,6 +40,15 @@
     "electron-playwright"
   ],
   "license": "MIT",
+  "author": "Sean Donahoe (https://github.com/TheRealSeanDonahoe)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheRealSeanDonahoe/electromcp.git"
+  },
+  "homepage": "https://github.com/TheRealSeanDonahoe/electromcp#readme",
+  "bugs": {
+    "url": "https://github.com/TheRealSeanDonahoe/electromcp/issues"
+  },
   "engines": {
     "node": ">=18"
   },

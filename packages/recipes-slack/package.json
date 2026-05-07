@@ -2,7 +2,9 @@
   "name": "@electromcp/recipes-slack",
   "version": "0.1.0",
   "description": "Slack recipe for ElectroMCP — read channels, send messages, search, react, list workspaces. Wraps every tool through the recipe-template security pipeline (auth_scope, readonly default, PII redaction, audit log, rate limit) and pins to validated selectors per Slack version (T7.2 Slack track).",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -22,5 +24,15 @@
     "@electromcp/recipes-template": "*",
     "@electromcp/selector-tools": "*"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "author": "Sean Donahoe (https://github.com/TheRealSeanDonahoe)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheRealSeanDonahoe/electromcp.git",
+    "directory": "packages/recipes-slack"
+  },
+  "homepage": "https://github.com/TheRealSeanDonahoe/electromcp/tree/main/packages/recipes-slack#readme",
+  "bugs": {
+    "url": "https://github.com/TheRealSeanDonahoe/electromcp/issues"
+  }
 }

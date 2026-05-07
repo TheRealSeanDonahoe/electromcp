@@ -2,11 +2,18 @@
   "name": "@electromcp/recipes-linear",
   "version": "0.1.0",
   "description": "Linear recipe — issue triage, create, move, comment, and team listing via the recipe template factory (W7 + W8).",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "selectors.*.json", "README.md", "CONTRIBUTING.md"],
+  "files": [
+    "dist",
+    "selectors.*.json",
+    "README.md",
+    "CONTRIBUTING.md"
+  ],
   "scripts": {
     "build": "tsc",
     "test": "node --experimental-vm-modules ../../node_modules/.bin/jest --config jest.config.js",
@@ -17,5 +24,15 @@
     "@electromcp/recipes-template": "*",
     "@electromcp/selector-tools": "*"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "author": "Sean Donahoe (https://github.com/TheRealSeanDonahoe)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheRealSeanDonahoe/electromcp.git",
+    "directory": "packages/recipes-linear"
+  },
+  "homepage": "https://github.com/TheRealSeanDonahoe/electromcp/tree/main/packages/recipes-linear#readme",
+  "bugs": {
+    "url": "https://github.com/TheRealSeanDonahoe/electromcp/issues"
+  }
 }
