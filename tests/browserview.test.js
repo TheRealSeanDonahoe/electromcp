@@ -47,6 +47,10 @@ describe('BrowserView CDP shim (M7)', () => {
       mode: 'launch',
       executablePath: electronBinary,
       args: [fixturePath],
+      // BrowserView shim resolves the DevTools port via DevToolsActivePort,
+      // which only exists when Chromium is started with --remote-debugging-port.
+      // As of v2.0 ElectroMCP only adds that flag when explicitly opted in.
+      enableRemoteDebugging: true,
     });
     // Touch the live connection so getConnectionLive's reconnect path is
     // primed (mirrors how production callers use the shim).

@@ -69,19 +69,24 @@ export function registerStubTools(server: Server, _telemetry: Telemetry): void {
     'electron_stub_menu',
     [
       'Install a stub for Menu.setApplicationMenu / Menu.buildFromTemplate.',
-      'Captures the menu template tree so menu_click can walk it. The native',
-      'OS menu bar is not mutated while this stub is active. Idempotent.',
+      'Captures the menu template tree so menu_click can walk it. SUPPRESSES',
+      'the native OS menu bar mutation (returns null without invoking the',
+      'original setApplicationMenu). Idempotent. Re-arms the mode if already',
+      'installed. The launch-time auto-install (when stubMode=auto) uses',
+      'PASSTHROUGH instead so the user app keeps a working menu during',
+      'automation; this explicit tool is for tests that need to assert the',
+      'OS menu was not mutated.',
     ].join('\n'),
     {
       mode: z.enum(['auto', 'manual']).optional().default('manual')
-        .describe('manual: install on demand (default). auto: tag for auto-install at launch (T3.5).'),
+        .describe('manual: install on demand (default). auto: tag for auto-install at launch.'),
       instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },
     async (args): Promise<ToolResult> => {
       const { instanceId } = args as { mode: 'auto' | 'manual'; instanceId?: string };
       return runWithInstance(instanceId, { autoWindowSwitch: false }, async () => {
         try {
-          const result = await evaluateInMain(instanceId, installMenuStubInMain, undefined as unknown as void);
+          const result = await evaluateInMain(instanceId, installMenuStubInMain, { mode: 'suppress' as const });
           return jsonResult({ stub: 'menu', ...result });
         } catch (err) {
           return errorResult(err);

@@ -93,11 +93,13 @@ const _sessionCache: WeakMap<ElectronApplication, CdpClient> = new WeakMap();
 
 /**
  * Read the resolved `--remote-debugging-port` from inside the Electron main
- * process. Playwright launches Electron with `--remote-debugging-port=0`,
- * so Chromium picks a free port at runtime. The original switch value is
- * always "0" — to get the resolved port we read Chromium's
- * `DevToolsActivePort` file from the user-data-dir, which Chromium writes
- * once the DevTools server is listening.
+ * process. ElectroMCP launches Electron with `--remote-debugging-port=0`
+ * ONLY when the caller passes `enableRemoteDebugging: true` (or `debugPort`)
+ * to `app_launch` — adding the flag by default caused blank-renderer races,
+ * so as of v2.0 it's opt-in. When set, Chromium picks a free port at runtime.
+ * The original switch value is always "0" — to get the resolved port we read
+ * Chromium's `DevToolsActivePort` file from the user-data-dir, which Chromium
+ * writes once the DevTools server is listening.
  *
  * NOTE: we cannot use `process.debugPort` — that returns the **Node.js
  * inspector** port, which serves /json/version with a Node banner and lacks
@@ -130,7 +132,8 @@ async function getRemoteDebuggingPort(electronApp: ElectronApplication): Promise
   if (!Number.isFinite(n) || n <= 0) {
     throw new Error(
       `BrowserView shim: could not read DevToolsActivePort from ${file} (got ${JSON.stringify(portStr)}). ` +
-        'Either the app was launched without --remote-debugging-port, or DevTools never came up.',
+        'Relaunch the app with `enableRemoteDebugging: true` (or pass an explicit `debugPort`) so Chromium exposes the DevTools port. ' +
+        'As of v2.0 this flag is opt-in — adding it by default caused blank-renderer races on some apps.',
     );
   }
   return n;

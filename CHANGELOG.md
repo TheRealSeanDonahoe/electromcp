@@ -84,6 +84,24 @@ The universal AI automation layer for Electron. v2.0 closes 18 parity gaps again
 - `docs/migration-from-wdio.md` and `docs/migration-from-spectron.md` shipped.
 - This CHANGELOG.
 
+### Breaking
+
+- **`--remote-debugging-port` is opt-in.** v1.x and the early v2.0 builds appended `--remote-debugging-port=0` to every Electron launch unconditionally. Plain Playwright `_electron.launch` does NOT do this, and the divergence was linked to blank-renderer races on some apps (Chromium's CDP HTTP server racing Playwright's internal Inspector channel during first paint). v2.0 only adds the flag when `app_launch` is called with `enableRemoteDebugging: true` or an explicit `debugPort`. **Migration:** anyone using `browserview_*` tools, or any external CDP consumer that read the resolved DevTools port, must now opt in via `app_launch({ enableRemoteDebugging: true })`. The error message in the BrowserView shim now spells this out.
+- **`electron_stub_menu` semantics tightened.** The auto-installed menu stub (when `stubMode: 'auto'`, the default for `balanced`/`permissive`/`dev` presets) now CALLS THROUGH to the native `Menu.setApplicationMenu` after recording, so the user app's menu still works during automation. The explicit `electron_stub_menu` MCP tool retains the original SUPPRESS behavior (records and returns null without invoking native). If you relied on the implicit auto-suppress, call `electron_stub_menu` explicitly.
+
+### Fixed
+
+- Blank white screen on launch on some apps (the canonical reproduction). Four fixes landed together: (a) `--remote-debugging-port` opt-in (above), (b) removed the pre-`firstWindow` `electronApp.evaluate(app.whenReady())` round-trip, (c) auto-stub install now waits for `domcontentloaded` (5s cap) before patching native APIs so it doesn't race renderer bootstrap, (d) menu stub call-through (above).
+- `stopHar` and `stopVideo` no longer orphan the Electron process. Previously they closed the Playwright browser context but left the Electron main process running; now both are closed in sequence.
+- `getConnectionLive`'s reconnect-after-crash path now re-installs auto stubs against the fresh Electron process. Previously `state.autoStubsInstalled` stayed `true` against a process with empty globals, breaking subsequent `menu_click` / `tray_click` / `notification_assert` calls.
+- `_format.ts` instrumentation wrapper now surfaces unhandled tool errors as structured MCP error responses (via `errorResult`) instead of rethrowing, matching the contract every individual tool handler already implements.
+- `stopApp`'s timeout fallback now drives `app.quit()` from the Electron main process via `electronApp.evaluate`. The previous fallback used `page.evaluate` with `globalThis.require('electron')`, which silently no-ops on apps with `contextIsolation: true` (the default since Electron 12). The fallback is also wrapped in a 2s timeout so a hung main process can't pin the MCP tool indefinitely.
+- `stopApp`'s primary `setTimeout` is now cleared on the success path (was leaking a dangling timer for `timeoutMs` after every successful stop).
+- Launch-error path (`firstWindow()` throws) now resets `harRecording` / `videoRecording` / `launchStartedAt` / `readyAt` so a follow-up launch on the same `instanceId` doesn't see stale flags.
+- CDP-attach mode no longer leaks the primary Playwright `browser` handle when the first connection attempt throws and the chrome-remote-interface fallback is taken.
+- Reconnect rejections are now wrapped in `ClassifiedError('connection', ...)` for symmetry with the primary connect path.
+- `debugPort` and `app_connect`'s `port` are now range-validated as integers in `[0,65535]`.
+
 ### Changed
 
 - **Unified bin.** The `electromcp-cli` bin (briefly available during the v2.0 prep cycle) has been folded into the unified `electromcp` bin. `electromcp` with no args still runs the MCP server (preserving the v1.x `.mcp.json` invocation `{ command: "npx", args: ["electromcp"] }`). `electromcp <tool>`, `electromcp init`, `electromcp --list`, and `electromcp --help` now route to the CLI. If you scripted against `electromcp-cli`, switch to `electromcp`.

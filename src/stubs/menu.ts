@@ -1,15 +1,29 @@
 // T3.1 — Menu stub installer.
 //
-// Strategy (from the W4 plan): Menu is native-backed. Stub at the *construction*
-// call sites — `Menu.setApplicationMenu()` and `Menu.buildFromTemplate()` —
-// not on the resulting instance methods (which are C++-bound and cannot be
-// mutated through JS reliably).
+// Strategy: Menu is native-backed. Stub at the *construction* call sites —
+// `Menu.setApplicationMenu()` and `Menu.buildFromTemplate()` — not on the
+// resulting instance methods (which are C++-bound and cannot be mutated
+// through JS reliably).
 //
 // install() spies BOTH static methods and stores the captured menu-template
-// tree on `globalThis.__electromcpStubs.menu.tree` so a follow-up
+// tree on `globalThis.__electromcpStubs.menu.trees` so a follow-up
 // `menu_click({ path })` tool call can walk the tree and invoke the matching
-// item's `click` callback. The original native methods are made no-ops so the
-// app doesn't actually mutate the OS menu bar during a test.
+// item's `click` callback.
+//
+// MODE — passthrough vs suppress (added 2026-05-07 alongside the blank-screen
+// fix). `setApplicationMenu` recording is the constant; what differs is
+// whether we ALSO call the native impl:
+//   - 'passthrough' (default, used by auto-install at launch): record + call
+//     through to native so OS-level wiring (focus, accelerators, dock menu
+//     chaining on macOS) still runs. This is what `connect()` uses when
+//     `stubMode === 'auto'` so the user app's menu still works during
+//     automated drives.
+//   - 'suppress' (used by the explicit `electron_stub_menu` MCP tool):
+//     record + return null, suppressing the native menu mutation so an
+//     automated test does not pollute the OS menu bar.
+//
+// The mode is stored on the registry; subsequent re-installs that change
+// mode update it in place (idempotent re-arm).
 //
 // All functions in this file are designed to round-trip through Playwright's
 // `electronApp.evaluate(fn, arg)` which serializes the function source and
@@ -18,15 +32,25 @@
 
 /**
  * Main-process function: install the menu stub. Run via electronApp.evaluate().
- * Idempotent: calling twice is a no-op.
+ * Idempotent. If already installed and a different `mode` is passed, the mode
+ * is updated in place (so callers can flip 'passthrough'<->'suppress' without
+ * a full reinstall cycle).
+ *
+ * @param arg.mode 'passthrough' (default): record + call native.
+ *                 'suppress': record + return null without calling native.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function installMenuStubInMain(electron: any): { installed: boolean; alreadyInstalled: boolean } {
+export function installMenuStubInMain(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  electron: any,
+  arg?: { mode?: 'passthrough' | 'suppress' },
+): { installed: boolean; alreadyInstalled: boolean; mode: 'passthrough' | 'suppress' } {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const g = globalThis as any;
   g.__electromcpStubs = g.__electromcpStubs || {};
+  const requestedMode: 'passthrough' | 'suppress' = arg?.mode ?? 'passthrough';
   if (g.__electromcpStubs.menu && g.__electromcpStubs.menu.installed) {
-    return { installed: false, alreadyInstalled: true };
+    g.__electromcpStubs.menu.mode = requestedMode;
+    return { installed: false, alreadyInstalled: true, mode: requestedMode };
   }
 
   const Menu = electron.Menu;
@@ -44,6 +68,7 @@ export function installMenuStubInMain(electron: any): { installed: boolean; alre
   // Initialise registry shape FIRST so the wrappers can safely reference it.
   g.__electromcpStubs.menu = {
     installed: true,
+    mode: requestedMode,
     trees,
     lastTemplate: null,
     lastSetId: null,
@@ -92,12 +117,20 @@ export function installMenuStubInMain(electron: any): { installed: boolean; alre
     const id = nextId++;
     trees.push({ id, template, setAt: Date.now() });
     g.__electromcpStubs.menu.lastSetId = id;
-    // We deliberately DO NOT call origSet — in stub mode we suppress the
-    // native menu bar update so the test doesn't pollute the OS menu.
-    return null;
+    // Mode is read at call-time so callers can flip passthrough<->suppress
+    // without re-installing.
+    const mode = g.__electromcpStubs.menu.mode;
+    if (mode === 'suppress') {
+      return null;
+    }
+    try {
+      return origSet.call(Menu, menu);
+    } catch {
+      return null;
+    }
   };
 
-  return { installed: true, alreadyInstalled: false };
+  return { installed: true, alreadyInstalled: false, mode: requestedMode };
 }
 
 /**

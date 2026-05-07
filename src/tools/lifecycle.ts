@@ -37,7 +37,10 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
       appEntryPoint: z.string().optional(),
       cwd: z.string().optional(),
       args: z.array(z.string()).optional(),
-      debugPort: z.number().optional(),
+      debugPort: z.number().int().min(0).max(65535).optional()
+        .describe('Chromium remote-debugging port. 0 = pick a free port (recommended for local dev). Range [0,65535]. Setting this implicitly enables --remote-debugging-port.'),
+      enableRemoteDebugging: z.boolean().optional()
+        .describe('Append --remote-debugging-port=0 to Electron args. Default: false. Required for browserview_* tools. Plain Playwright does not add this flag; enabling it has been linked to blank-renderer races on some apps.'),
       harPath: z.string().optional(),
       instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
       // T1.9 — config presets
@@ -69,6 +72,7 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
         cwd,
         args: appArgs,
         debugPort,
+        enableRemoteDebugging,
         harPath,
         instanceId,
         preset,
@@ -84,6 +88,7 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
         cwd?: string;
         args?: string[];
         debugPort?: number;
+        enableRemoteDebugging?: boolean;
         harPath?: string;
         instanceId?: string;
         preset?: PresetName;
@@ -111,6 +116,7 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
           cwd,
           args: appArgs,
           port: debugPort,
+          enableRemoteDebugging,
           harPath,
           preset,
           settings: Object.keys(overrides).length > 0 ? overrides : undefined,
@@ -134,7 +140,8 @@ export function registerLifecycleTools(server: Server, _telemetry: Telemetry): v
     'app_connect',
     'Attach to a running Electron app via CDP.',
     {
-      port: z.number().optional().default(9222),
+      port: z.number().int().min(1).max(65535).optional().default(9222)
+        .describe('CDP port the running Electron app is listening on. Range [1,65535].'),
       url: z.string().optional(),
       instanceId: z.string().optional().describe(INSTANCE_ID_DESCRIPTION),
     },

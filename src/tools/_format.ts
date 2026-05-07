@@ -85,7 +85,11 @@ export function instrument(
             durationMs,
           });
         }
-        throw err;
+        // Surface as a structured MCP error result instead of throwing — every
+        // other handler in the codebase wraps with try/catch and returns
+        // errorResult(err); a raw throw here breaks that contract for any
+        // handler whose own try/catch missed an exception.
+        return errorResult(err);
       }
     };
     original(name, description, schema, wrapped);
