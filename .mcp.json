@@ -1,8 +1,3 @@
 {
-  "mcpServers": {
-    "electron-playwright-mcp": {
-      "command": "npx",
-      "args": ["electron-playwright-mcp"]
-    }
-  }
+  "mcpServers": {}
 }
