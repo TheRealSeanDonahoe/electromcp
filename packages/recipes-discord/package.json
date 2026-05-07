@@ -20,9 +20,9 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
-    "electromcp": "*",
-    "@electromcp/recipes-template": "*",
-    "@electromcp/selector-tools": "*"
+    "electromcp": "^2.0.0",
+    "@electromcp/recipes-template": "^0.1.0",
+    "@electromcp/selector-tools": "^0.1.0"
   },
   "license": "MIT",
   "author": "Sean Donahoe (https://github.com/TheRealSeanDonahoe)",
