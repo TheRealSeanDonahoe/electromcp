@@ -19,6 +19,12 @@
     "test": "tsc && node --experimental-vm-modules node_modules/.bin/jest",
     "prepublishOnly": "npm run build"
   },
+  "files": [
+    "build/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
   "keywords": [
     "mcp",
     "mcp-server",
