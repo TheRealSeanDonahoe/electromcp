@@ -43,10 +43,6 @@ Each existing recipe grows from ~4 tools to ~14.
 | `recipes-notion` | workspace/page/database listing, query+filter, sharing, page CRUD depth |
 | `recipes-linear` | teams/projects/cycles, assign/priority/estimate, filtered search, linking, deadlines |
 
-### v2.1.C — TradingView recipe
-
-New `@electromcp/recipes-tradingview` — fresh-built ~10–12 tools. Light recipe in the v2.1 lineup; first non-collab-tool target.
-
 ---
 
 ## v2.2 — flagship dev recipes + Spotify gate (~8 weeks after flag)

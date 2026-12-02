@@ -63,7 +63,7 @@ That's the 80%. The other 88 tools are there when you need them.
    - BrowserView shim that Playwright structurally cannot match
 
 2. **Pre-built recipes for popular Electron apps**
-   - `@electromcp/recipes-slack`, `-discord`, `-notion`, `-linear` (TradingView lands in v1.1; VS Code + Cursor in v1.2)
+   - `@electromcp/recipes-slack`, `-discord`, `-notion`, `-linear` (VS Code + Cursor in v1.2)
    - Security model every recipe inherits: `auth_scope` allowlist (default empty), PII redaction default, append-only audit log, readonly-by-default, token-leak regression test in CI
 
 3. **Deep dev tooling for your own Electron app**

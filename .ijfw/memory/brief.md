@@ -21,7 +21,7 @@ Debugging and QA on Electron apps requires manually running tests, copy-pasting 
 - **Test runner**: Run the project's existing test suite, surface failures with context
 - **Regression checking**: "Did the last code change break anything?"
 
-## Connection Architecture (from tradingview-mcp blueprint)
+## Connection Architecture (from an earlier CDP blueprint)
 - **Running app (binary/installed)**: CDP via `chrome-remote-interface` → `http://localhost:PORT/json/list` → filter to correct window → `Runtime.evaluate()` into renderer
 - **Dev mode app**: `playwright.electron.launch(executablePath, args)` with `--remote-debugging-port=0`
 - **Singleton client + liveness ping**: one connection, auto-reconnects on each tool call if dead
@@ -31,7 +31,7 @@ Debugging and QA on Electron apps requires manually running tests, copy-pasting 
 ## Stack
 - `@modelcontextprotocol/sdk@1.29.0` (stdio transport)
 - `playwright` — `electron.launch()` for dev mode; CDP connect for running apps
-- `chrome-remote-interface` — CDP connection (proven pattern from tradingview-mcp)
+- `chrome-remote-interface` — CDP connection (proven pattern from earlier CDP work)
 - `@browserbasehq/stagehand` — `observe()` for visual interpretation, `act()` for natural-language interaction
 - TypeScript, Zod v4, `"type": "module"`, Node 18+
 
